@@ -12,21 +12,23 @@ func test_encode_decode_roundtrip() -> void:
 	if not ClassDB.class_exists("TwovoipOpusEncoder"):
 		print("       (TwoVoIP not installed; skipping)")
 		done(); return
-	var enc := TwovoipOpusEncoder.new()
-	assert_eq(enc.initialize(48000, 48000, 1, TwovoipOpusEncoder.DENOISER_RNNOISE, TwovoipOpusEncoder.AGC_APPLIED, 960), OK, "encoder init")
+	var enc: RefCounted = ClassDB.instantiate("TwovoipOpusEncoder")
+	var denoise: int = ClassDB.class_get_integer_constant("TwovoipOpusEncoder", "DENOISER_RNNOISE")
+	var agc: int = ClassDB.class_get_integer_constant("TwovoipOpusEncoder", "AGC_APPLIED")
+	assert_eq(enc.initialize(48000, 48000, 1, denoise, agc, 960), OK, "encoder init")
 	assert_true(enc.create_opus_encoder(12000, 5, true), "opus encoder created")
-	var n := enc.get_required_input_chunk_size()
+	var n: int = enc.get_required_input_chunk_size()
 	assert_eq(n, 960, "20 ms at 48 kHz")
 	var sizes := []
 	for i in 10:
 		assert_true(enc.process_chunk(_sine(n, 48000.0)) >= 0, "process chunk")
-		var pkt := enc.encode_chunk(PackedByteArray())
+		var pkt: PackedByteArray = enc.encode_chunk(PackedByteArray())
 		sizes.append(pkt.size())
 	assert_true(sizes[-1] > 8 and sizes[-1] < 200, "12 kbps packet is a few dozen bytes: %d" % sizes[-1])
-	var prob := enc.get_speech_probability()
+	var prob: float = enc.get_speech_probability()
 	assert_true(prob >= 0.0 and prob <= 1.0, "speech probability in range: %f" % prob)
 	# Decode side: an AudioStreamOpus playback must accept the packets and queue frames.
-	var stream := AudioStreamOpus.new()
+	var stream: AudioStream = ClassDB.instantiate("AudioStreamOpus")
 	stream.opus_sample_rate = 48000
 	stream.opus_channels = 1
 	stream.buffer_length = 0.5
@@ -34,11 +36,11 @@ func test_encode_decode_roundtrip() -> void:
 	player.stream = stream
 	(Engine.get_main_loop() as SceneTree).root.add_child(player)
 	player.play()
-	var pb := player.get_stream_playback() as AudioStreamPlaybackOpus
-	assert_true(pb != null, "opus playback created")
+	var pb: AudioStreamPlayback = player.get_stream_playback()
+	assert_true(pb != null and pb.has_method("push_opus_packet"), "opus playback created")
 	if pb:
 		pb.mark_end_opus_stream(false)
-		var before := pb.queue_length_frames()
+		var before: int = pb.queue_length_frames()
 		for i in 5:
 			enc.process_chunk(_sine(n, 48000.0))
 			pb.push_opus_packet(enc.encode_chunk(PackedByteArray()), 0, 0)

@@ -17,7 +17,7 @@ var lobby_id := 0
 var lobby_type: int = LobbyType.FRIENDS_ONLY
 var max_members := 8
 var _steam: Object
-var _smp: SteamMultiplayerPeer
+var _smp: MultiplayerPeer   # SteamMultiplayerPeer, created through ClassDB so this parses without GodotSteam
 var _is_host := false
 var _opts := {}
 var _connected_signals := false
@@ -72,8 +72,8 @@ func host(opts: Dictionary = {}) -> Error:
 	lobby_type = int(opts.get("lobby_type", LobbyType.FRIENDS_ONLY))
 	max_members = int(opts.get("max_peers", 8))
 	_connect_steam_signals()
-	_smp = SteamMultiplayerPeer.new()
-	_smp.server_relay = true
+	_smp = ClassDB.instantiate("SteamMultiplayerPeer")
+	_smp.set("server_relay", true)
 	_steam.createLobby(lobby_type, max_members)
 	return OK
 
@@ -125,7 +125,7 @@ func _on_lobby_created(connect: int, id: int) -> void:
 	_steam.setLobbyData(id, "name", String(_opts.get("name", "netkit")))
 	_steam.setLobbyJoinable(id, true)
 	_steam.setRichPresence("connect", "+connect_lobby %d" % id)
-	_smp.host_with_lobby(id)
+	_smp.call("host_with_lobby", id)
 	peer = _wrap_with_lag_sim(_smp, _opts)
 	room_created.emit(str(id))
 	peer_ready.emit()
@@ -137,9 +137,9 @@ func _on_lobby_joined(lobby: int, _permissions: int, _locked: bool, response: in
 		failed.emit("lobby_join_failed_%d" % response)
 		return
 	lobby_id = lobby
-	_smp = SteamMultiplayerPeer.new()
-	_smp.server_relay = true
-	_smp.connect_to_lobby(lobby)
+	_smp = ClassDB.instantiate("SteamMultiplayerPeer")
+	_smp.set("server_relay", true)
+	_smp.call("connect_to_lobby", lobby)
 	peer = _wrap_with_lag_sim(_smp, _opts)
 	peer_ready.emit()
 

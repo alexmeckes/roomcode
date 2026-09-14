@@ -34,7 +34,7 @@ var capturing := false
 var talking := false
 var synthetic_talk := false   ## tests: pretend speech is present regardless of RNNoise
 
-var _enc: TwovoipOpusEncoder
+var _enc: RefCounted   # TwovoipOpusEncoder, created through ClassDB so this script parses without the extension
 var _seq := 0
 var _hang := 0.0
 var _outputs := {}   # peer -> Dictionary(player, playback, radio_player, radio_playback, last_seq, talking, held, radio)
@@ -59,11 +59,13 @@ func _ready() -> void:
 		start_capture()
 
 func _setup_encoder() -> void:
-	_enc = TwovoipOpusEncoder.new()
+	_enc = ClassDB.instantiate("TwovoipOpusEncoder")
 	var mix := AudioServer.get_input_mix_rate()
 	if mix <= 0:
 		mix = 48000
-	var err := _enc.initialize(int(mix), OPUS_RATE, 1, TwovoipOpusEncoder.DENOISER_RNNOISE, TwovoipOpusEncoder.AGC_APPLIED, OPUS_RATE * FRAME_MS / 1000)
+	var denoise: int = ClassDB.class_get_integer_constant("TwovoipOpusEncoder", "DENOISER_RNNOISE")
+	var agc: int = ClassDB.class_get_integer_constant("TwovoipOpusEncoder", "AGC_APPLIED")
+	var err: int = _enc.initialize(int(mix), OPUS_RATE, 1, denoise, agc, OPUS_RATE * FRAME_MS / 1000)
 	if err != OK:
 		push_warning("netkit: voice encoder init failed (%d)" % err)
 		available = false
@@ -115,7 +117,7 @@ func _process(delta: float) -> void:
 	var sent_any := false
 	if capturing:
 		while true:
-			var chunk := AudioServer.get_input_frames(_enc.get_required_input_chunk_size())
+			var chunk: PackedVector2Array = AudioServer.get_input_frames(int(_enc.get_required_input_chunk_size()))
 			if chunk.is_empty():
 				break
 			if _enc.process_chunk(chunk) < 0:
@@ -134,7 +136,7 @@ func feed_frames(chunk: PackedVector2Array, radio: bool = false) -> bool:
 	return _consume_chunk(true, radio)
 
 func _consume_chunk(want: bool, radio: bool) -> bool:
-	var speaking := want and (synthetic_talk or mode == Mode.PUSH_TO_TALK or _enc.get_speech_probability() > vox_threshold)
+	var speaking: bool = want and (synthetic_talk or mode == Mode.PUSH_TO_TALK or float(_enc.get_speech_probability()) > vox_threshold)
 	if speaking:
 		_hang = hang_time
 	if speaking or (talking and _hang > 0.0):
@@ -198,8 +200,8 @@ func _on_voice_packet(from: int, r: NetPacketReader) -> void:
 	if (flags & FLAG_END) != 0:
 		if out["talking"]:
 			out["talking"] = false
-			(out["playback"] as AudioStreamPlaybackOpus).mark_end_opus_stream(false)
-			(out["radio_playback"] as AudioStreamPlaybackOpus).mark_end_opus_stream(false)
+			out["playback"].mark_end_opus_stream(false)
+			out["radio_playback"].mark_end_opus_stream(false)
 			talking_changed.emit(talker, false, radio)
 		return
 	# Drop out-of-order packets (16-bit wraparound aware); Opus PLC covers the gaps.
@@ -213,7 +215,7 @@ func _on_voice_packet(from: int, r: NetPacketReader) -> void:
 		out["held"] = true
 		out["radio"] = radio
 		talking_changed.emit(talker, true, radio)
-	var pb: AudioStreamPlaybackOpus = out["radio_playback"] if radio else out["playback"]
+	var pb: AudioStreamPlayback = out["radio_playback"] if radio else out["playback"]
 	pb.push_opus_packet(opus, 0, 0)
 	if out["held"] and pb.queue_length_frames() >= JITTER_FRAMES * OPUS_RATE * FRAME_MS / 1000:
 		out["held"] = false
@@ -222,7 +224,7 @@ func _on_voice_packet(from: int, r: NetPacketReader) -> void:
 func _output_for(peer: int) -> Dictionary:
 	if _outputs.has(peer):
 		return _outputs[peer]
-	var stream := AudioStreamOpus.new()
+	var stream: AudioStream = ClassDB.instantiate("AudioStreamOpus")
 	stream.opus_sample_rate = OPUS_RATE
 	stream.opus_channels = 1
 	stream.buffer_length = 0.5
@@ -234,9 +236,9 @@ func _output_for(peer: int) -> Dictionary:
 	p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	add_child(p3)
 	p3.play()
-	var pb := p3.get_stream_playback() as AudioStreamPlaybackOpus
+	var pb := p3.get_stream_playback()
 	pb.mark_end_opus_stream(false)
-	var rstream := AudioStreamOpus.new()
+	var rstream: AudioStream = ClassDB.instantiate("AudioStreamOpus")
 	rstream.opus_sample_rate = OPUS_RATE
 	rstream.opus_channels = 1
 	rstream.buffer_length = 0.5
@@ -246,7 +248,7 @@ func _output_for(peer: int) -> Dictionary:
 	rp.bus = radio_bus if AudioServer.get_bus_index(radio_bus) >= 0 else "Master"
 	add_child(rp)
 	rp.play()
-	var rpb := rp.get_stream_playback() as AudioStreamPlaybackOpus
+	var rpb := rp.get_stream_playback()
 	rpb.mark_end_opus_stream(false)
 	var out := {"player": p3, "playback": pb, "radio_player": rp, "radio_playback": rpb, "last_seq": -1, "talking": false, "held": true, "radio": false}
 	_outputs[peer] = out
@@ -280,4 +282,5 @@ func queue_frames(peer: int) -> int:
 	if not _outputs.has(peer):
 		return 0
 	var o: Dictionary = _outputs[peer]
-	return (o["radio_playback"] if o["radio"] else o["playback"]).queue_length_frames()
+	var pb: AudioStreamPlayback = o["radio_playback"] if o["radio"] else o["playback"]
+	return int(pb.queue_length_frames())

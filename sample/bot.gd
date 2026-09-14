@@ -62,7 +62,7 @@ func _feed_voice(delta: float) -> void:
 	if _t < 3.0 or _t > 8.0:
 		return
 	v.synthetic_talk = true
-	var n := v._enc.get_required_input_chunk_size()
+	var n: int = v._enc.get_required_input_chunk_size()
 	var mix := float(AudioServer.get_input_mix_rate())
 	if mix <= 0.0:
 		mix = 48000.0
