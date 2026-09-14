@@ -11,6 +11,9 @@ var _pos := PackedVector3Array()
 var _rot: Array[Quaternion] = []
 var _lin := PackedVector3Array()
 var _ang := PackedVector3Array()
+var _latest_arrival_usec := 0
+var _stream_tick := -1.0
+var tick_dt := 1.0 / 30.0   ## set by the owning entity from the session clock
 
 func clear() -> void:
 	_ticks.clear(); _pos.clear(); _rot.clear(); _lin.clear(); _ang.clear()
@@ -43,8 +46,29 @@ func push(tick: float, pos: Vector3, rot: Quaternion, lin: Vector3 = Vector3.ZER
 				break
 	else:
 		_ticks.append(tick); _pos.append(pos); _rot.append(rot); _lin.append(lin); _ang.append(ang)
+		_note_arrival(tick)
 	while _ticks.size() > MAX_ENTRIES:
 		_ticks.remove_at(0); _pos.remove_at(0); _rot.remove_at(0); _lin.remove_at(0); _ang.remove_at(0)
+
+## Arrival clock: estimates the sender's current tick from when its newest snapshot arrived,
+## so render time does not depend on RTT estimates. Snaps when a newer packet disagrees by
+## more than a tick, nudges otherwise.
+func _note_arrival(tick: float) -> void:
+	var now := Time.get_ticks_usec()
+	if _stream_tick < 0.0 or _latest_arrival_usec == 0:
+		_stream_tick = tick
+	else:
+		var elapsed_ticks := float(now - _latest_arrival_usec) / 1000000.0 / tick_dt
+		var predicted := _stream_tick + elapsed_ticks
+		_stream_tick = tick if absf(predicted - tick) > 1.0 else lerpf(predicted, tick, 0.1)
+	_latest_arrival_usec = now
+
+## The sender's estimated current tick, advanced locally since the last arrival.
+func stream_tick() -> float:
+	if _stream_tick < 0.0:
+		return -1.0
+	var elapsed := float(Time.get_ticks_usec() - _latest_arrival_usec) / 1000000.0
+	return _stream_tick + elapsed / tick_dt
 
 ## Returns {pos, rot, lin, ang, mode} where mode is "interp", "extrap", "hold" or "" when empty.
 func sample(render_tick: float, tick_dt: float) -> Dictionary:

@@ -1,0 +1,461 @@
+class_name NetSession
+extends Node
+## The session: owns the transport, the clock, the registry, the handshake, ping, spawn events and
+## the per-tick snapshot exchange. Replication rides on SceneMultiplayer's raw byte channel so
+## Godot's own @rpc keeps working alongside it.
+
+signal session_started(is_host: bool)
+signal session_ended(reason: String)
+signal peer_joined(id: int)      ## welcomed and in game
+signal peer_left(id: int)
+signal entity_added(entity: NetEntity)
+signal entity_removed(entity: NetEntity)
+
+enum PeerState { CONNECTING, WELCOMED, IN_GAME }
+
+const PING_INTERVAL := 0.5
+
+@export var isolated_multiplayer := false   ## give this subtree its own SceneMultiplayer (tests, local multi-session)
+@export var player_name := "player"
+@export var spawnable_scenes: Array[PackedScene] = []
+
+var level_root: Node
+var transport: NetTransport
+var time: NetTime
+var registry := NetRegistry.new()
+var is_host := false
+var local_id := 0
+var active := false
+var peers := {}   # id -> {"state": PeerState, "name": String, "rtt_ms": float}
+var stats := {"in_bps": 0.0, "out_bps": 0.0, "in_pps": 0.0, "out_pps": 0.0}
+
+var _mp: SceneMultiplayer
+var _handlers := {}
+var _w := NetPacketWriter.new()
+var _r := NetPacketReader.new()
+var _dynamic := {}    # id -> {"scene": int, "owner": int, "args": PackedByteArray}
+var _ping_timer := 0.0
+var _acc := {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
+
+static func find_for(node: Node) -> NetSession:
+	var n := node.get_parent()
+	while n:
+		if n is NetSession:
+			return n
+		n = n.get_parent()
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var auto := root.get_node_or_null("Net")
+	return auto as NetSession
+
+var _tree_bound := false
+
+func _init() -> void:
+	# Created here, not in _ready, because children (entities) are readied before their parents.
+	time = NetTime.new()
+	time.name = "NetTime"
+	add_child(time)
+	time.ticked.connect(_on_tick)
+	_register_core_handlers()
+
+func _enter_tree() -> void:
+	if _tree_bound:
+		return
+	_tree_bound = true
+	if isolated_multiplayer:
+		_mp = SceneMultiplayer.new()
+		get_tree().set_multiplayer(_mp, get_path())
+	else:
+		_mp = get_tree().get_multiplayer(get_path()) as SceneMultiplayer
+	_mp.peer_connected.connect(_on_peer_connected)
+	_mp.peer_disconnected.connect(_on_peer_disconnected)
+	_mp.connected_to_server.connect(_on_connected_to_server)
+	_mp.connection_failed.connect(_on_connection_failed)
+	_mp.server_disconnected.connect(_on_server_disconnected)
+	_mp.peer_packet.connect(_on_peer_packet)
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	_acc["t"] += delta
+	if _acc["t"] >= 1.0:
+		stats["in_bps"] = _acc["in_b"] / _acc["t"]
+		stats["out_bps"] = _acc["out_b"] / _acc["t"]
+		stats["in_pps"] = _acc["in_p"] / _acc["t"]
+		stats["out_pps"] = _acc["out_p"] / _acc["t"]
+		_acc = {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
+	if not is_host and local_id > 0:
+		_ping_timer += delta
+		if _ping_timer >= PING_INTERVAL:
+			_ping_timer = 0.0
+			_w.clear(); _w.put_u8(NetSchema.Packet.PING); _w.put_u32(Time.get_ticks_msec())
+			send(_w.bytes(), 1, NetSchema.CH_SNAPSHOT, false)
+
+# ---------------------------------------------------------------- lifecycle
+
+func host(t: NetTransport, opts: Dictionary = {}) -> Error:
+	var err := t.host(opts)
+	if err != OK:
+		return err
+	transport = t
+	_mp.multiplayer_peer = t.peer
+	is_host = true
+	local_id = 1
+	active = true
+	time.is_authority = true
+	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0}
+	session_started.emit(true)
+	peer_joined.emit(1)
+	return OK
+
+func join(t: NetTransport, opts: Dictionary = {}) -> Error:
+	var err := t.join(opts)
+	if err != OK:
+		return err
+	transport = t
+	_mp.multiplayer_peer = t.peer
+	is_host = false
+	local_id = 0
+	active = true
+	time.is_authority = false
+	return OK
+
+func leave(reason: String = "left") -> void:
+	if not active:
+		return
+	active = false
+	if transport:
+		transport.leave()
+	_mp.multiplayer_peer = OfflineMultiplayerPeer.new()
+	peers.clear()
+	_despawn_all_dynamic()
+	local_id = 0
+	is_host = false
+	session_ended.emit(reason)
+
+func peer_state(id: int) -> int:
+	return peers.get(id, {}).get("state", -1)
+
+func in_game_peers() -> Array:
+	var out := []
+	for id in peers:
+		if peers[id]["state"] == PeerState.IN_GAME and id != local_id:
+			out.append(id)
+	return out
+
+# ---------------------------------------------------------------- transport callbacks
+
+func _on_peer_connected(id: int) -> void:
+	if is_host:
+		peers[id] = {"state": PeerState.CONNECTING, "name": "", "rtt_ms": 0.0}
+
+func _on_peer_disconnected(id: int) -> void:
+	if not is_host:
+		return
+	if peers.has(id):
+		var was_in_game: bool = peers[id]["state"] == PeerState.IN_GAME
+		peers.erase(id)
+		for e in registry.all():
+			e.on_peer_left(id)
+		# Despawn everything owned by that peer.
+		for did in _dynamic.keys():
+			if _dynamic[did]["owner"] == id:
+				despawn(did)
+		if was_in_game:
+			peer_left.emit(id)
+
+func _on_connected_to_server() -> void:
+	local_id = _mp.get_unique_id()
+	_w.clear()
+	_w.put_u8(NetSchema.Packet.HELLO)
+	_w.put_u16(NetSchema.PROTOCOL_VERSION)
+	_w.put_string(player_name)
+	send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
+
+func _on_connection_failed() -> void:
+	leave("connection_failed")
+
+func _on_server_disconnected() -> void:
+	leave("host_left")
+
+# ---------------------------------------------------------------- raw channel
+
+func send(bytes: PackedByteArray, to: int, channel: int, reliable: bool) -> void:
+	if not active or _mp.multiplayer_peer == null:
+		return
+	var mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	_mp.send_bytes(bytes, to, mode, channel)
+	_acc["out_b"] += bytes.size()
+	_acc["out_p"] += 1
+
+func broadcast_in_game(bytes: PackedByteArray, channel: int, reliable: bool, except: int = -1) -> void:
+	for id in in_game_peers():
+		if id != except:
+			send(bytes, id, channel, reliable)
+
+func register_handler(type: int, cb: Callable) -> void:
+	_handlers[type] = cb
+
+func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
+	_acc["in_b"] += packet.size()
+	_acc["in_p"] += 1
+	if packet.size() < 1:
+		return
+	var r := NetPacketReader.new(packet)
+	var type := r.get_u8()
+	if type >= NetSchema.Packet.GRAB and type <= NetSchema.Packet.COHOLD_TARGET:
+		var id := r.get_u16()
+		var e = registry.get_entity(id)
+		if e:
+			e.handle_event(type, from, r)
+		return
+	var cb: Callable = _handlers.get(type, Callable())
+	if cb.is_valid():
+		cb.call(from, r)
+
+## Entity-scoped reliable event: [type][id][payload...]
+func send_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, to: int, reliable: bool = true) -> void:
+	var w := NetPacketWriter.new()
+	w.put_u8(type)
+	w.put_u16(entity.net_id)
+	w.put_bytes_raw(payload)
+	send(w.bytes(), to, NetSchema.CH_EVENT if reliable else NetSchema.CH_SNAPSHOT, reliable)
+
+func broadcast_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, except: int = -1) -> void:
+	var w := NetPacketWriter.new()
+	w.put_u8(type)
+	w.put_u16(entity.net_id)
+	w.put_bytes_raw(payload)
+	broadcast_in_game(w.bytes(), NetSchema.CH_EVENT, true, except)
+
+# ---------------------------------------------------------------- core handlers
+
+func _register_core_handlers() -> void:
+	register_handler(NetSchema.Packet.HELLO, _on_hello)
+	register_handler(NetSchema.Packet.WELCOME, _on_welcome)
+	register_handler(NetSchema.Packet.PING, _on_ping)
+	register_handler(NetSchema.Packet.PONG, _on_pong)
+	register_handler(NetSchema.Packet.SPAWN, _on_spawn)
+	register_handler(NetSchema.Packet.DESPAWN, _on_despawn)
+	register_handler(NetSchema.Packet.SNAPSHOT, _on_snapshot)
+
+func _on_hello(from: int, r: NetPacketReader) -> void:
+	if not is_host or not peers.has(from):
+		return
+	var version := r.get_u16()
+	var pname := r.get_string()
+	if version != NetSchema.PROTOCOL_VERSION:
+		push_warning("netkit: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
+		_mp.multiplayer_peer.disconnect_peer(from)
+		return
+	peers[from]["name"] = pname
+	peers[from]["state"] = PeerState.WELCOMED
+	_w.clear()
+	_w.put_u8(NetSchema.Packet.WELCOME)
+	_w.put_u16(from)
+	_w.put_u32(time.tick)
+	send(_w.bytes(), from, NetSchema.CH_EVENT, true)
+	# Level is preloaded on both sides in this build, so the peer is in game right away.
+	# Late join: replay every dynamic entity for the newcomer, then announce it.
+	for id in _dynamic:
+		send(_spawn_packet(id), from, NetSchema.CH_EVENT, true)
+	peers[from]["state"] = PeerState.IN_GAME
+	peer_joined.emit(from)
+
+func _on_welcome(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	local_id = r.get_u16()
+	time.tick = r.get_u32()
+	session_started.emit(false)
+
+func _on_ping(from: int, r: NetPacketReader) -> void:
+	if not is_host:
+		return
+	var client_ms := r.get_u32()
+	_w.clear()
+	_w.put_u8(NetSchema.Packet.PONG)
+	_w.put_u32(client_ms)
+	_w.put_f32(time.tick_float())
+	send(_w.bytes(), from, NetSchema.CH_SNAPSHOT, false)
+
+func _on_pong(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var sent_ms := r.get_u32()
+	var host_tick := r.get_f32()
+	var rtt := float(Time.get_ticks_msec() - sent_ms)
+	time.adopt(host_tick, rtt)
+	if peers.has(1):
+		peers[1]["rtt_ms"] = time.rtt_ms
+	else:
+		peers[1] = {"state": PeerState.IN_GAME, "name": "host", "rtt_ms": time.rtt_ms}
+
+# ---------------------------------------------------------------- entities
+
+func register_entity(e: NetEntity) -> void:
+	if e.net_id == 0:
+		e.net_id = registry.next_static_id()
+	registry.add(e.net_id, e)
+	entity_added.emit(e)
+
+func unregister_entity(e: NetEntity) -> void:
+	if registry.get_entity(e.net_id) == e:
+		registry.remove(e.net_id)
+		entity_removed.emit(e)
+
+func _level() -> Node:
+	return level_root if level_root else get_tree().current_scene
+
+## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity.
+func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity:
+	if not is_host:
+		push_error("netkit: only the host spawns")
+		return null
+	var id := registry.alloc_dynamic_id()
+	var e := _instantiate(scene_index, id, owner, position, args)
+	_dynamic[id] = {"scene": scene_index, "owner": owner, "pos": position, "args": args}
+	broadcast_in_game(_spawn_packet(id), NetSchema.CH_EVENT, true)
+	return e
+
+func despawn(id: int) -> void:
+	if not is_host or not _dynamic.has(id):
+		return
+	_dynamic.erase(id)
+	var e = registry.get_entity(id)
+	if e and is_instance_valid(e.body):
+		e.body.queue_free()
+	_w.clear()
+	_w.put_u8(NetSchema.Packet.DESPAWN)
+	_w.put_u16(id)
+	broadcast_in_game(_w.bytes(), NetSchema.CH_EVENT, true)
+
+func _spawn_packet(id: int) -> PackedByteArray:
+	var d: Dictionary = _dynamic[id]
+	var w := NetPacketWriter.new()
+	w.put_u8(NetSchema.Packet.SPAWN)
+	w.put_u16(id)
+	w.put_u8(d["scene"])
+	w.put_u16(d["owner"])
+	w.put_pos(d["pos"])
+	w.put_bytes(d["args"])
+	var e = registry.get_entity(id)
+	if e:
+		e.write_spawn_state(w)
+	return w.bytes()
+
+func _instantiate(scene_index: int, id: int, owner: int, position: Vector3, args: PackedByteArray) -> NetEntity:
+	if scene_index < 0 or scene_index >= spawnable_scenes.size():
+		push_error("netkit: bad spawnable scene index %d" % scene_index)
+		return null
+	var node := spawnable_scenes[scene_index].instantiate()
+	var e := _find_entity_child(node)
+	if e == null:
+		push_error("netkit: spawnable scene %d has no NetEntity child" % scene_index)
+		node.queue_free()
+		return null
+	e.net_id = id
+	e.owner_peer = owner
+	if node is Node3D:
+		node.position = position
+	if e.has_method("apply_spawn_args"):
+		e.apply_spawn_args(args)
+	_level().add_child(node)
+	return e
+
+func _find_entity_child(node: Node) -> NetEntity:
+	for c in node.get_children():
+		if c is NetEntity:
+			return c
+	return null
+
+func _on_spawn(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var id := r.get_u16()
+	var scene_index := r.get_u8()
+	var owner := r.get_u16()
+	var pos := r.get_pos()
+	var args := r.get_bytes()
+	if registry.has(id):
+		return
+	_dynamic[id] = {"scene": scene_index, "owner": owner, "pos": pos, "args": args}
+	var e := _instantiate(scene_index, id, owner, pos, args)
+	if e and r.remaining() > 0:
+		e.read_spawn_state(r)
+
+func _on_despawn(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var id := r.get_u16()
+	_dynamic.erase(id)
+	var e = registry.get_entity(id)
+	if e and is_instance_valid(e.body):
+		e.body.queue_free()
+
+func _despawn_all_dynamic() -> void:
+	for id in _dynamic.keys():
+		var e = registry.get_entity(id)
+		if e and is_instance_valid(e.body):
+			e.body.queue_free()
+	_dynamic.clear()
+
+# ---------------------------------------------------------------- snapshots
+
+func _on_tick(tick: int) -> void:
+	if not active or local_id == 0:
+		return
+	var targets: Array
+	var from_host := is_host
+	if is_host:
+		targets = in_game_peers()
+		if targets.is_empty():
+			return
+	else:
+		targets = [1]
+	var cap := NetSchema.snapshot_byte_cap()
+	var w := NetPacketWriter.new()
+	var count := 0
+	var entry := NetPacketWriter.new()
+	var packets: Array[PackedByteArray] = []
+	w.put_u8(NetSchema.Packet.SNAPSHOT); w.put_u32(tick); w.put_u16(0)
+	for e in registry.all():
+		var include: bool = e.should_send_from_host() if from_host else e.should_send_from_client()
+		if not include:
+			continue
+		entry.clear()
+		e.write_snapshot(entry, tick)
+		if entry.size() == 0 or entry.size() > 255:
+			continue
+		if w.size() + 4 + entry.size() > cap and count > 0:
+			packets.append(_finish_snapshot(w, count))
+			w = NetPacketWriter.new()
+			w.put_u8(NetSchema.Packet.SNAPSHOT); w.put_u32(tick); w.put_u16(0)
+			count = 0
+		w.put_u16(e.net_id); w.put_u8(e.kind()); w.put_u8(entry.size()); w.put_bytes_raw(entry.bytes())
+		count += 1
+	if count > 0:
+		packets.append(_finish_snapshot(w, count))
+	for p in packets:
+		for t in targets:
+			send(p, t, NetSchema.CH_SNAPSHOT, false)
+
+func _finish_snapshot(w: NetPacketWriter, count: int) -> PackedByteArray:
+	var b := w.bytes()
+	b.encode_u16(5, count)  # patch the count after [type u8][tick u32]
+	return b
+
+func _on_snapshot(from: int, r: NetPacketReader) -> void:
+	var tick := r.get_u32()
+	var count := r.get_u16()
+	for i in count:
+		if r.remaining() < 4:
+			return
+		var id := r.get_u16()
+		var _kind := r.get_u8()
+		var len := r.get_u8()
+		var start := r.position()
+		var e = registry.get_entity(id)
+		if e and (is_host or from == 1):
+			e.read_snapshot(from, tick, r)
+		# Always land exactly at the end of the entry, whatever the entity consumed.
+		r.seek(start + len)

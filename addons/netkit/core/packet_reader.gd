@@ -18,6 +18,9 @@ func remaining() -> int:
 func position() -> int:
 	return _buf.get_position()
 
+func seek(pos: int) -> void:
+	_buf.seek(mini(pos, _buf.get_size()))
+
 func get_u8() -> int:
 	return _buf.get_u8()
 

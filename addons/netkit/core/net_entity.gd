@@ -1,0 +1,63 @@
+class_name NetEntity
+extends Node
+## Base for networked things. Attach as a child of the node it replicates (its "body").
+## Subclasses decide what they write into snapshots and how they consume them.
+
+var net_id := 0            ## 0 until registered; static entities get ids in _ready order
+var owner_peer := 1        ## peer with authority: host for props, the controlling client for players
+var session: NetSession
+var body: Node3D
+var buffer := NetSnapshotBuffer.new()
+var last_snapshot_tick := -1
+
+func _ready() -> void:
+	body = get_parent() as Node3D
+	session = NetSession.find_for(self)
+	if session:
+		buffer.tick_dt = session.time.tick_dt
+		session.register_entity(self)
+
+func _exit_tree() -> void:
+	if session:
+		session.unregister_entity(self)
+		session = null
+
+func kind() -> int:
+	return -1
+
+func is_dynamic() -> bool:
+	return net_id >= NetRegistry.DYNAMIC_BASE
+
+func is_local_authority() -> bool:
+	return session != null and session.local_id == owner_peer
+
+## Host: include this entity in the tick's broadcast?
+func should_send_from_host() -> bool:
+	return false
+
+## Client: include this entity in the tick's upload to the host?
+func should_send_from_client() -> bool:
+	return false
+
+## Write this entity's snapshot body. The session writes the [id, kind, len] prefix.
+func write_snapshot(_w: NetPacketWriter, _tick: int) -> void:
+	pass
+
+## Consume exactly the bytes written by write_snapshot on the sending peer.
+func read_snapshot(_from: int, _tick: int, _r: NetPacketReader) -> void:
+	pass
+
+## Reliable entity-scoped events (grab, release, rest...). The [type, id] prefix is already consumed.
+func handle_event(_type: int, _from: int, _r: NetPacketReader) -> void:
+	pass
+
+## Called on the host when a peer leaves, for ownership cleanup.
+func on_peer_left(_peer: int) -> void:
+	pass
+
+## Called on a peer that just joined so the host can describe extra state (beyond spawn args).
+func write_spawn_state(_w: NetPacketWriter) -> void:
+	pass
+
+func read_spawn_state(_r: NetPacketReader) -> void:
+	pass

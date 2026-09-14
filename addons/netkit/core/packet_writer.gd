@@ -40,6 +40,11 @@ func put_bytes(b: PackedByteArray) -> void:
 	_buf.put_u16(b.size())
 	_buf.put_data(b)
 
+## Appends raw bytes with no length prefix.
+func put_bytes_raw(b: PackedByteArray) -> void:
+	if b.size() > 0:
+		_buf.put_data(b)
+
 static func _q(v: float, scale: float) -> int:
 	return int(clampf(roundf(v * scale), NetSchema.S16_MIN, NetSchema.S16_MAX))
 

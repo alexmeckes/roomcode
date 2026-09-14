@@ -1,0 +1,52 @@
+class_name NetTransform
+extends NetEntity
+## Host-authoritative transform replication for any Node3D (doors, platforms, vehicles).
+## The host sends position and rotation each tick when moved; peers interpolate.
+
+@export var send_when_still := false
+@export var interpolation_delay_ticks := -1   ## -1 = project setting
+
+var _last_sent_pos := Vector3.INF
+var _last_sent_rot := Quaternion.IDENTITY
+var _last_pos := Vector3.ZERO
+var _vel := Vector3.ZERO
+
+func kind() -> int:
+	return NetSchema.Kind.TRANSFORM
+
+func should_send_from_host() -> bool:
+	if body == null:
+		return false
+	if send_when_still:
+		return true
+	var moved := body.global_position.distance_squared_to(_last_sent_pos) > 0.000025
+	var turned := body.global_basis.get_rotation_quaternion().angle_to(_last_sent_rot) > 0.001
+	return moved or turned
+
+func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
+	_last_sent_pos = body.global_position
+	_last_sent_rot = body.global_basis.get_rotation_quaternion()
+	w.put_pos(_last_sent_pos)
+	w.put_quat(_last_sent_rot)
+	w.put_vel(_vel)
+
+func read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void:
+	var pos := r.get_pos()
+	var rot := r.get_quat()
+	var vel := r.get_vel()
+	buffer.push(float(tick), pos, rot, vel)
+	last_snapshot_tick = tick
+
+func _physics_process(delta: float) -> void:
+	if body == null or session == null or not session.active:
+		return
+	if session.is_host:
+		_vel = (body.global_position - _last_pos) / maxf(delta, 0.0001)
+		_last_pos = body.global_position
+		return
+	var delay := interpolation_delay_ticks if interpolation_delay_ticks >= 0 else NetSchema.interpolation_delay_ticks()
+	var s := buffer.sample(buffer.stream_tick() - delay, session.time.tick_dt)
+	if s.is_empty():
+		return
+	body.global_position = s["pos"]
+	body.global_basis = Basis(s["rot"])
