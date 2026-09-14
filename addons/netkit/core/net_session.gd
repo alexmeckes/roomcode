@@ -303,6 +303,13 @@ func unregister_entity(e: NetEntity) -> void:
 		registry.remove(e.net_id)
 		entity_removed.emit(e)
 
+## The player entity owned by a peer, if any.
+func find_player(peer: int) -> NetPlayer:
+	for e in registry.all():
+		if e is NetPlayer and e.owner_peer == peer:
+			return e
+	return null
+
 func _level() -> Node:
 	return level_root if level_root else get_tree().current_scene
 
