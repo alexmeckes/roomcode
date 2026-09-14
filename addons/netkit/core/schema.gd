@@ -1,0 +1,59 @@
+class_name NetSchema
+## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
+
+const PROTOCOL_VERSION := 1
+
+## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
+const CH_RPC := 0        # Godot @rpc traffic
+const CH_SNAPSHOT := 1   # unreliable
+const CH_EVENT := 2      # reliable
+const CH_VOICE := 3      # unreliable
+const CHANNEL_COUNT := 4
+
+## Packet types (first byte of every raw packet).
+enum Packet {
+	SNAPSHOT = 1,
+	PING = 2,
+	PONG = 3,
+	HELLO = 4,       # client -> host: protocol version, name
+	WELCOME = 5,     # host -> client: your peer id, tick, level
+	READY = 6,       # client -> host: readiness state changed
+	SPAWN = 10,
+	DESPAWN = 11,
+	GRAB = 20,
+	GRAB_ACK = 21,
+	GRAB_DENIED = 22,
+	RELEASE = 23,
+	REST = 24,
+	COHOLD_TARGET = 25,
+	LEVEL_CHANGE = 30,
+	LEVEL_READY = 31,
+	LATE_JOIN = 32,
+	VOICE = 40,
+}
+
+## Entity kinds carried in snapshots.
+enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2 }
+
+## Prop states. Mirrors section 8 of the research report.
+enum PropState { AT_REST = 0, SIMULATING = 1, HELD = 2, RELEASED = 3, CO_HELD = 4 }
+
+## Quantization. Position is int16 centimetres inside +-WORLD_BOUND; velocities int16 mm/s.
+const POS_SCALE := 100.0
+const VEL_SCALE := 1000.0
+const ANGVEL_SCALE := 100.0
+const QUAT_SCALE := 32767.0
+const S16_MAX := 32767.0
+const S16_MIN := -32768.0
+
+static func world_bound() -> float:
+	return float(ProjectSettings.get_setting("netkit/world_bound", 300.0))
+
+static func tick_rate() -> int:
+	return int(ProjectSettings.get_setting("netkit/tick_rate", 30))
+
+static func interpolation_delay_ticks() -> int:
+	return int(ProjectSettings.get_setting("netkit/interpolation_delay_ticks", 3))
+
+static func snapshot_byte_cap() -> int:
+	return int(ProjectSettings.get_setting("netkit/snapshot_byte_cap", 1200))
