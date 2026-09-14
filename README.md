@@ -39,8 +39,10 @@ automatically (`+connect_lobby`, `join_requested`). Two accounts on two machines
 
 ### WebRTC with room codes
 
-Needs the webrtc-native extension (`tools/fetch_extensions.sh webrtc`) and the signaling Worker.
-Run the Worker locally, then host and join by code:
+Needs the webrtc-native extension (`tools/fetch_extensions.sh webrtc`) and a signaling Worker. This
+project's Worker is deployed at `wss://netkit-signaling.alex-meckes.workers.dev` and is the default
+(`netkit/signal_url` in project settings), so Host → WebRTC in the menu just works and prints a code.
+To run the Worker locally instead:
 
 ```bash
 cd infra/signaling && npm install && npx wrangler dev --port 8787
@@ -49,6 +51,8 @@ cd infra/signaling && npm install && npx wrangler dev --port 8787
 ```bash
 godot --path . -- --host --transport=webrtc --signal=ws://127.0.0.1:8787
 godot --path . -- --join --transport=webrtc --signal=ws://127.0.0.1:8787 --code=ABC123
+SIGNAL_URL=wss://netkit-signaling.alex-meckes.workers.dev test/integration/scenario_webrtc.sh   # scenario via the live Worker
+SIGNAL_BASE=wss://netkit-signaling.alex-meckes.workers.dev node infra/signaling/test/signaling.test.mjs
 ```
 
 The host prints `room code: ABC123` and shows it in the HUD. The menu has the same options.

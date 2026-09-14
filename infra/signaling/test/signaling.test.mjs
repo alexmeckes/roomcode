@@ -3,7 +3,9 @@
 import { spawn } from "node:child_process";
 
 const PORT = 8799;
-const BASE = `ws://127.0.0.1:${PORT}`;
+// SIGNAL_BASE=wss://your-worker.workers.dev runs the same checks against a deployed Worker.
+const REMOTE = process.env.SIGNAL_BASE;
+const BASE = REMOTE ? REMOTE.replace(/\/$/, "") : `ws://127.0.0.1:${PORT}`;
 let failures = 0;
 const ok = (cond, msg) => { if (!cond) { failures++; console.log("  FAIL", msg); } else console.log("  ok  ", msg); };
 
@@ -96,16 +98,21 @@ async function main() {
   return failures ? 1 : 0;
 }
 
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
+let dev = null;
 let out = "";
-const ready = new Promise((resolve) => {
-  dev.stdout.on("data", (d) => { out += d; if (/Ready on/.test(out)) resolve(true); });
-  dev.stderr.on("data", (d) => { out += d; });
-  setTimeout(() => resolve(false), 40000);
-});
-const isReady = await ready;
-if (!isReady) { console.log("wrangler dev did not start:\n" + out.slice(-2000)); dev.kill("SIGTERM"); process.exit(1); }
+if (!REMOTE) {
+  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
+  const ready = new Promise((resolve) => {
+    dev.stdout.on("data", (d) => { out += d; if (/Ready on/.test(out)) resolve(true); });
+    dev.stderr.on("data", (d) => { out += d; });
+    setTimeout(() => resolve(false), 40000);
+  });
+  const isReady = await ready;
+  if (!isReady) { console.log("wrangler dev did not start:\n" + out.slice(-2000)); dev.kill("SIGTERM"); process.exit(1); }
+} else {
+  console.log("testing against " + BASE);
+}
 let code = 1;
-try { code = await main(); } catch (e) { console.log("ERROR", e); console.log("--- wrangler output tail ---\n" + out.slice(-1500)); }
-dev.kill("SIGTERM");
+try { code = await main(); } catch (e) { console.log("ERROR", e); if (!REMOTE) console.log("--- wrangler output tail ---\n" + out.slice(-1500)); }
+if (dev) dev.kill("SIGTERM");
 setTimeout(() => process.exit(code), 500);

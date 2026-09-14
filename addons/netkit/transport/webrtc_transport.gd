@@ -40,14 +40,14 @@ func supports_invites() -> bool:
 func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = true
-	signal_url = String(opts.get("signal_url", DEFAULT_SIGNAL_URL))
+	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
 	_connect_signals()
 	return signaling.connect_create(signal_url)
 
 func join(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = false
-	signal_url = String(opts.get("signal_url", DEFAULT_SIGNAL_URL))
+	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
 	room_code = String(opts.get("code", "")).strip_edges().to_upper()
 	if room_code.length() != 6:
 		return ERR_INVALID_PARAMETER

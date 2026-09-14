@@ -101,7 +101,7 @@ func _make_transport() -> NetTransport:
 func _lag_opts() -> Dictionary:
 	return {
 		"port": int(opts.get("port", NetENetTransport.DEFAULT_PORT)),
-		"signal_url": String(opts.get("signal", NetWebRTCTransport.DEFAULT_SIGNAL_URL)),
+		"signal_url": String(opts.get("signal", NetSchema.signal_url())),
 		"code": String(opts.get("code", "")),
 		"latency_ms": float(opts.get("lag", 0.0)),
 		"jitter_ms": float(opts.get("jitter", 0.0)),
@@ -177,7 +177,7 @@ func _show_menu() -> void:
 	if not NetSteamTransport.is_available():
 		transport.set_item_disabled(2, true)
 	box.add_child(transport)
-	var sig := LineEdit.new(); sig.placeholder_text = "signaling url (ws://127.0.0.1:8787)"; box.add_child(sig)
+	var sig := LineEdit.new(); sig.placeholder_text = "signaling url (" + NetSchema.signal_url() + ")"; box.add_child(sig)
 	var addr := LineEdit.new(); addr.placeholder_text = "address (127.0.0.1) or room code"; box.add_child(addr)
 	var lag := LineEdit.new(); lag.placeholder_text = "simulated one-way lag ms (0)"; box.add_child(lag)
 	var loss := LineEdit.new(); loss.placeholder_text = "simulated loss 0..1 (0)"; box.add_child(loss)
