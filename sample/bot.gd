@@ -6,6 +6,11 @@ var mode := "observer"
 var log_path := ""
 var exit_after := 0.0
 var target_id := 1
+
+func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--target="):
+			target_id = int(a.substr(9))
 var _t := 0.0
 var _phase := "wait"
 var _phase_t := 0.0
@@ -70,7 +75,7 @@ func _process(delta: float) -> void:
 		_log_t = 0.0
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts()})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0)})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -80,6 +85,50 @@ func _process(delta: float) -> void:
 			_contest(delta)
 		"walk":
 			_walk(delta)
+		"cohold":
+			_cohold(delta)
+
+func _cohold(delta: float) -> void:
+	# Approach the heavy prop (target_id), request the co-carry, once confirmed walk +X for 3 s, let go.
+	_phase_t += delta
+	var me := _me()
+	var prop := _prop()
+	if me == null or prop == null or prop.rb == null:
+		return
+	var ctrl = me
+	match _phase:
+		"wait":
+			if Net.active and Net.local_id > 0 and _t > 2.0:
+				_set_phase("approach")
+		"approach":
+			var to: Vector3 = prop.rb.global_position - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			if to.length() > 2.0:
+				ctrl.bot_move = Vector2(0, -1)
+			else:
+				ctrl.bot_move = Vector2.ZERO
+				if ctrl.grabber.grab_prop(prop):
+					_write({"event": "cohold_requested", "t": snappedf(_t, 0.01)})
+					_set_phase("confirm")
+		"confirm":
+			if prop.holders.has(Net.local_id):
+				_write({"event": "cohold_confirmed", "holders": prop.holders.size(), "t": snappedf(_t, 0.01)})
+				_set_phase("drag")
+			elif _phase_t > 3.0:
+				_write({"event": "cohold_timeout"})
+				_set_phase("done")
+		"drag":
+			_face(ctrl, Vector3(1, 0, 0))
+			ctrl.head.rotation.x = 0.0
+			ctrl.bot_move = Vector2(0, -1)
+			if _phase_t > 3.0:
+				ctrl.bot_move = Vector2.ZERO
+				ctrl.grabber.drop()
+				_write({"event": "cohold_released", "t": snappedf(_t, 0.01)})
+				_set_phase("done")
+		"done":
+			ctrl.bot_move = Vector2.ZERO
 
 func _walk(delta: float) -> void:
 	# Face +Z (toward the prop grid) and sprint through it for 8 s, then stop. Exercises pushing and

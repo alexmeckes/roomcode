@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 2   # 2: WELCOME carries level index and generation
+const PROTOCOL_VERSION := 3   # 3: prop snapshot entries carry a subtype byte; co-hold events
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -28,11 +28,16 @@ enum Packet {
 	COHOLD_TARGET = 25,
 	RELEASE_END = 26,   # releaser -> host: my thrown prop came to rest here, take it back
 	HANDBACK = 27,      # host -> releaser: I am taking the prop back from this state
+	COHOLD_UPDATE = 28, # host -> all: [u8 count][u16 holder ids...] for a heavy prop
+	COHOLD_RELEASE = 29,# holder -> host: let go of a heavy prop, with a velocity hint
 	LEVEL_CHANGE = 30,   # host -> all: [u8 index][u16 generation]
 	LEVEL_READY = 31,    # client -> host: [u16 generation]
 	LATE_JOIN = 32,
 	VOICE = 40,
 }
+
+## Prop snapshot entry subtypes (first byte of a PROP entry body).
+enum PropEntry { BODY = 0, COHOLD_TARGET = 1 }
 
 ## Entity kinds carried in snapshots.
 enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2 }

@@ -48,6 +48,12 @@ func _spawn_props() -> void:
 		var p := prop_scene.instantiate()
 		p.name = "Prop%03d" % i
 		p.position = Vector3(x0 + (i % cols) * spacing, 0.5, z0 + (i / cols) * spacing)
+		if i % 12 == 5:
+			# Heavy box: co-carry, host-simulated springs. Darker red so it reads as heavy.
+			p.mass = 25.0
+			p.get_node("NetProp").heavy = true
+			var m := StandardMaterial3D.new(); m.albedo_color = Color(0.55, 0.2, 0.15)
+			p.get_node("Mesh").material_override = m
 		add_child(p)
 
 func set_prop_count(n: int) -> void:

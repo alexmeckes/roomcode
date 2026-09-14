@@ -58,9 +58,9 @@ func grab_prop(p: NetProp) -> bool:
 		return true
 	return false
 
-func _on_held_state_changed(new_state: int, holder: int) -> void:
-	# Denied or otherwise taken away from us.
-	if held and not (new_state == NetSchema.PropState.HELD and holder == held.session.local_id):
+func _on_held_state_changed(_new_state: int, _holder: int) -> void:
+	# Denied, taken away, or a co-carry we are no longer part of.
+	if held and is_instance_valid(held) and not held.is_held_by(held.session.local_id):
 		held.state_changed.disconnect(_on_held_state_changed)
 		held = null
 

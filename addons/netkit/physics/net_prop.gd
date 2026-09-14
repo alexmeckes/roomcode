@@ -7,13 +7,23 @@ extends NetEntity
 ##   RELEASED    the releaser keeps authority and streams its own simulation until the prop comes to
 ##               rest (or a safety timeout), then hands it back. The thrower's view is the truth, so the
 ##               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
-## CO_HELD is not in this build.
+##   CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand
+##               (R.E.P.O.'s loop); holders stream hand targets; any number of players can carry it.
 
 const REST_FRAMES := 16
+const COHOLD_SPRING := 40.0        ## per unit mass
+const COHOLD_DAMPING := 6.0        ## per unit mass
+const COHOLD_MAX_ACCEL := 60.0     ## m/s^2 cap on the spring pull
+const COHOLD_ANGULAR_DAMP := 3.0
 const MAX_RELEASE_MS := 6000.0
 const SMOOTH_RATE := 12.0
 
+@export var heavy := false   ## co-carry: host-simulated springs instead of riding one hand
+
 var rb: RigidBody3D
+var holders: Array[int] = []           ## CO_HELD: everyone pulling on it
+var _targets := {}                     ## host: holder id -> latest hand position
+var _local_cohold := false             ## this peer requested / holds a co-hold
 var state: int = NetSchema.PropState.SIMULATING
 var holder := 0
 var authority_peer := 1
@@ -69,6 +79,8 @@ func _on_peer_joined(peer: int) -> void:
 		NetSchema.PropState.RELEASED:
 			if not _latest_state.is_empty():
 				session.send_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(_latest_state), peer)
+		NetSchema.PropState.CO_HELD:
+			session.send_entity_event(self, NetSchema.Packet.COHOLD_UPDATE, _cohold_payload(), peer)
 
 # ---------------------------------------------------------------- body modes
 
@@ -105,6 +117,14 @@ func _apply_state(pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3) -> 
 func is_held_locally() -> bool:
 	return state == NetSchema.PropState.HELD and holder == session.local_id
 
+## True when this peer is carrying the prop, alone or together.
+func is_held_by(peer: int) -> bool:
+	if state == NetSchema.PropState.HELD:
+		return holder == peer
+	if state == NetSchema.PropState.CO_HELD:
+		return holders.has(peer)
+	return _local_cohold and peer == session.local_id
+
 func is_authority_local() -> bool:
 	return authority_peer == session.local_id
 
@@ -127,6 +147,14 @@ func _grab_payload() -> PackedByteArray:
 	w.put_u16(ownership_seq)
 	return w.bytes()
 
+func _cohold_payload() -> PackedByteArray:
+	var w := NetPacketWriter.new()
+	w.put_u32(session.time.tick)
+	w.put_u8(holders.size())
+	for h in holders:
+		w.put_u16(h)
+	return w.bytes()
+
 func _state_payload_from(st: Array) -> PackedByteArray:
 	var w := NetPacketWriter.new()
 	w.put_u32(session.time.tick)
@@ -142,6 +170,8 @@ func request_grab(hand: Node3D) -> bool:
 		return false
 	if state == NetSchema.PropState.HELD:
 		return false
+	if heavy:
+		return _request_cohold(hand)
 	ownership_seq += 1
 	_last_interaction_ms = Time.get_ticks_msec()
 	holder = session.local_id
@@ -155,8 +185,61 @@ func request_grab(hand: Node3D) -> bool:
 		session.send_entity_event(self, NetSchema.Packet.GRAB, _grab_payload(), 1)
 	return true
 
+## Heavy props: ask to be added as a holder. The prop stays host-simulated; we stream our hand.
+func _request_cohold(hand: Node3D) -> bool:
+	if _local_cohold:
+		return false
+	_hand = hand
+	_local_cohold = true
+	_last_interaction_ms = Time.get_ticks_msec()
+	if session.is_host:
+		_host_add_holder(session.local_id)
+	else:
+		session.send_entity_event(self, NetSchema.Packet.GRAB, _grab_payload(), 1)
+	return true
+
+## Host: a peer joins the carry.
+func _host_add_holder(peer: int) -> void:
+	if holders.has(peer):
+		return
+	holders.append(peer)
+	if state != NetSchema.PropState.CO_HELD:
+		_go_live()
+		state = NetSchema.PropState.CO_HELD
+		holder = 0
+		authority_peer = 1
+	_targets[peer] = rb.global_position
+	state_changed.emit(state, holder)
+	session.broadcast_entity_event(self, NetSchema.Packet.COHOLD_UPDATE, _cohold_payload())
+
+## Host: a peer lets go. Optional velocity hint gives a small shove.
+func _host_remove_holder(peer: int, hint: Vector3 = Vector3.ZERO) -> void:
+	holders.erase(peer)
+	_targets.erase(peer)
+	if peer == session.local_id:
+		_local_cohold = false
+		_hand = null
+	if holders.is_empty() and state == NetSchema.PropState.CO_HELD:
+		state = NetSchema.PropState.SIMULATING
+		_still_frames = 0
+		if hint.length() > 0.01:
+			rb.apply_central_impulse(hint.limit_length(8.0) * rb.mass * 0.5)
+	state_changed.emit(state, holder)
+	session.broadcast_entity_event(self, NetSchema.Packet.COHOLD_UPDATE, _cohold_payload())
+
 ## Release with world-space velocities. The releaser authors the release frame and keeps simulating.
 func release(lin: Vector3, ang: Vector3 = Vector3.ZERO) -> void:
+	if _local_cohold:
+		_local_cohold = false
+		_hand = null
+		if session.is_host:
+			_host_remove_holder(session.local_id, lin)
+		else:
+			var w := NetPacketWriter.new()
+			w.put_u32(session.time.tick)
+			w.put_vel(lin)
+			session.send_entity_event(self, NetSchema.Packet.COHOLD_RELEASE, w.bytes(), 1)
+		return
 	if not is_held_locally():
 		return
 	authority_seq += 1
@@ -232,6 +315,11 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 				return
 			var seq := r.get_u16()
 			r.get_u16()
+			if heavy:
+				if state == NetSchema.PropState.RELEASED and not _latest_state.is_empty():
+					_host_take_over(_latest_state, authority_peer)
+				_host_add_holder(from)
+				return
 			if state == NetSchema.PropState.HELD and holder != from:
 				session.send_entity_event(self, NetSchema.Packet.GRAB_DENIED, PackedByteArray(), from)
 				return
@@ -316,6 +404,33 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			var st := r.get_body_state()
 			if state == NetSchema.PropState.RELEASED and is_authority_local():
 				_end_release_window(st)
+		NetSchema.Packet.COHOLD_UPDATE:
+			if session.is_host:
+				return
+			var n := r.get_u8()
+			holders.clear()
+			for i in n:
+				holders.append(r.get_u16())
+			if holders.is_empty():
+				if state == NetSchema.PropState.CO_HELD:
+					state = NetSchema.PropState.SIMULATING
+				_local_cohold = false
+				_hand = null
+			else:
+				if state != NetSchema.PropState.CO_HELD:
+					_make_proxy()
+					holder = 0
+					authority_peer = 1
+					state = NetSchema.PropState.CO_HELD
+				if _local_cohold and not holders.has(session.local_id):
+					_local_cohold = false   # denied or dropped by the host
+					_hand = null
+			state_changed.emit(state, holder)
+		NetSchema.Packet.COHOLD_RELEASE:
+			if not session.is_host:
+				return
+			var hint := r.get_vel()
+			_host_remove_holder(from, hint)
 		NetSchema.Packet.REST:
 			if session.is_host:
 				return
@@ -334,7 +449,12 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			state_changed.emit(state, holder)
 
 func on_peer_left(peer: int) -> void:
-	if session == null or not session.is_host or authority_peer != peer:
+	if session == null or not session.is_host:
+		return
+	if holders.has(peer):
+		_host_remove_holder(peer)
+		return
+	if authority_peer != peer:
 		return
 	# A holder or releaser dropped: take the prop back from the last thing we knew.
 	var st: Array
@@ -357,21 +477,33 @@ func send_priority(to_peer: int) -> float:
 	return prio
 
 func should_send_from_host() -> bool:
-	return state == NetSchema.PropState.SIMULATING or (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty())
+	return state == NetSchema.PropState.SIMULATING or state == NetSchema.PropState.CO_HELD or (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty())
 
 func should_send_from_client() -> bool:
+	if _local_cohold and _hand:
+		return true
 	return state == NetSchema.PropState.RELEASED and is_authority_local()
 
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
+	if not session.is_host and _local_cohold and _hand:
+		w.put_u8(NetSchema.PropEntry.COHOLD_TARGET)
+		w.put_pos(_hand.global_position)
+		return
+	w.put_u8(NetSchema.PropEntry.BODY)
 	if session.is_host and state == NetSchema.PropState.RELEASED:
 		w.put_body_state(_latest_state[0], _latest_state[1], _latest_state[2], _latest_state[3])
 	else:
 		w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity)
 
 func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
-	if tick <= last_snapshot_tick:
-		return
+	var subtype := r.get_u8()
 	if session.is_host:
+		if subtype == NetSchema.PropEntry.COHOLD_TARGET:
+			if holders.has(from):
+				_targets[from] = r.get_pos()
+			return
+		if tick <= last_snapshot_tick:
+			return
 		if state != NetSchema.PropState.RELEASED or from != authority_peer:
 			return
 		last_snapshot_tick = tick
@@ -379,7 +511,7 @@ func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
 		_latest_state = st
 		buffer.push(float(tick), st[0], st[1], st[2], st[3])
 		return
-	if from != 1:
+	if from != 1 or subtype != NetSchema.PropEntry.BODY or tick <= last_snapshot_tick:
 		return
 	last_snapshot_tick = tick
 	var st := r.get_body_state()
@@ -412,7 +544,7 @@ func _physics_process(delta: float) -> void:
 					_finish_release_locally()
 			else:
 				_proxy_step(delta)
-		NetSchema.PropState.SIMULATING:
+		NetSchema.PropState.SIMULATING, NetSchema.PropState.CO_HELD:
 			_proxy_step(delta)
 		NetSchema.PropState.AT_REST:
 			_settle_step(delta)
@@ -422,6 +554,8 @@ func _is_still() -> bool:
 
 func _host_step(delta: float) -> void:
 	match state:
+		NetSchema.PropState.CO_HELD:
+			_cohold_step()
 		NetSchema.PropState.HELD:
 			if _hand:
 				rb.global_transform = _hand.global_transform
@@ -438,6 +572,21 @@ func _host_step(delta: float) -> void:
 			elif state == NetSchema.PropState.AT_REST and _still_frames == 0:
 				state = NetSchema.PropState.SIMULATING
 				state_changed.emit(state, holder)
+
+## Host: one spring-damper per holder toward that holder's hand. Forces sum, so two players carry a
+## heavy prop between them. Gravity is not cancelled: the springs have to lift it.
+func _cohold_step() -> void:
+	if session.local_id in holders and _hand:
+		_targets[session.local_id] = _hand.global_position
+	var m := rb.mass
+	var total := Vector3.ZERO
+	for h in holders:
+		var t: Vector3 = _targets.get(h, rb.global_position)
+		var to := t - rb.global_position
+		total += (to * COHOLD_SPRING - rb.linear_velocity * COHOLD_DAMPING) * m
+	total = total.limit_length(COHOLD_MAX_ACCEL * m * maxf(holders.size(), 1))
+	rb.apply_central_force(total)
+	rb.apply_torque(-rb.angular_velocity * COHOLD_ANGULAR_DAMP * m)
 
 func _proxy_step(delta: float) -> void:
 	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
