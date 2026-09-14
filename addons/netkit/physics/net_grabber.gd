@@ -34,7 +34,13 @@ func aim_prop() -> NetProp:
 			return c
 	return null
 
+## A level change frees the held prop underneath us; treat a freed reference as "not holding".
+func _check_held() -> void:
+	if held != null and not is_instance_valid(held):
+		held = null
+
 func try_grab() -> bool:
+	_check_held()
 	if held:
 		return false
 	var p := aim_prop()
@@ -43,7 +49,8 @@ func try_grab() -> bool:
 	return grab_prop(p)
 
 func grab_prop(p: NetProp) -> bool:
-	if held or p == null:
+	_check_held()
+	if held or p == null or not is_instance_valid(p):
 		return false
 	if p.request_grab(hand):
 		held = p
@@ -58,12 +65,14 @@ func _on_held_state_changed(new_state: int, holder: int) -> void:
 		held = null
 
 func drop() -> void:
+	_check_held()
 	if held == null:
 		return
 	var v: Vector3 = _body.velocity if _body is CharacterBody3D else Vector3.ZERO
 	_release(v, Vector3.ZERO)
 
 func throw() -> void:
+	_check_held()
 	if held == null or camera == null:
 		return
 	var v: Vector3 = _body.velocity if _body is CharacterBody3D else Vector3.ZERO

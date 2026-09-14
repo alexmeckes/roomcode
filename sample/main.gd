@@ -6,6 +6,9 @@ extends Node
 ## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
 
 @export var player_scene: PackedScene = preload("res://sample/player/player.tscn")
+@export var warehouse_scene: PackedScene = preload("res://sample/levels/warehouse.tscn")
+var _change_level_t := -1.0
+var _t := 0.0
 
 var opts := {}
 var menu: Control
@@ -13,10 +16,14 @@ var menu: Control
 func _ready() -> void:
 	_parse_args()
 	_setup_input()
-	Net.level_root = $Level
+	Net.level_container = $World
+	Net.levels = [warehouse_scene]
+	Net.load_level(0)
 	Net.spawnable_scenes = [player_scene]
 	Net.peer_joined.connect(_on_peer_joined)
+	Net.level_ready.connect(_on_level_ready)
 	Net.session_ended.connect(_on_session_ended)
+	_change_level_t = float(opts.get("change-level-at", -1.0))
 	Net.debug_ping = opts.has("debug-ping")
 	if opts.has("debug-ping"):
 		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
@@ -118,14 +125,31 @@ func _join() -> void:
 	if err != OK:
 		push_error("join failed: %d" % err)
 
-var _spawn_index := 0
+func _process(delta: float) -> void:
+	_t += delta
+	if _change_level_t >= 0.0 and _t >= _change_level_t and Net.is_host:
+		_change_level_t = -1.0
+		print("main: changing level (reload)")
+		Net.change_level(0)
+
+func _spawn_slot(id: int) -> int:
+	# Slots by join order, never by peer id: random ids collide modulo the slot count and two
+	# capsules spawned inside each other cannot move (seen once in CI).
+	var keys := Net.peers.keys()
+	keys.sort()
+	return keys.find(id)
 
 func _on_peer_joined(id: int) -> void:
-	if Net.is_host:
-		# Spawn slots by join order, never by peer id: random ids collide modulo the slot count and two
-		# capsules spawned inside each other cannot move (seen once in CI).
-		Net.spawn(0, id, $Level.spawn_point(_spawn_index))
-		_spawn_index += 1
+	if Net.is_host and not Net._level_barrier_open:
+		Net.spawn(0, id, Net.level_root.spawn_point(_spawn_slot(id)))
+
+## Host: the level barrier opened (everyone loaded). Spawn a player for every peer in the level.
+func _on_level_ready(_index: int) -> void:
+	if not Net.is_host:
+		return
+	for id in Net.peers:
+		if Net.peer_state(id) == NetSession.PeerState.IN_GAME and Net.find_player(id) == null:
+			Net.spawn(0, id, Net.level_root.spawn_point(_spawn_slot(id)))
 
 func _on_session_ended(reason: String) -> void:
 	print("session ended: " + reason)

@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 1
+const PROTOCOL_VERSION := 2   # 2: WELCOME carries level index and generation
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -28,8 +28,8 @@ enum Packet {
 	COHOLD_TARGET = 25,
 	RELEASE_END = 26,   # releaser -> host: my thrown prop came to rest here, take it back
 	HANDBACK = 27,      # host -> releaser: I am taking the prop back from this state
-	LEVEL_CHANGE = 30,
-	LEVEL_READY = 31,
+	LEVEL_CHANGE = 30,   # host -> all: [u8 index][u16 generation]
+	LEVEL_READY = 31,    # client -> host: [u16 generation]
 	LATE_JOIN = 32,
 	VOICE = 40,
 }

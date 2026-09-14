@@ -44,3 +44,7 @@ func reset() -> void:
 	_by_id.clear()
 	_next_static = 1
 	_next_dynamic = DYNAMIC_BASE
+
+## Level reload: static ids restart at 1 so the new scene numbers identically on every peer.
+func reset_static() -> void:
+	_next_static = 1

@@ -10,16 +10,28 @@ signal peer_joined(id: int)      ## welcomed and in game
 signal peer_left(id: int)
 signal entity_added(entity: NetEntity)
 signal entity_removed(entity: NetEntity)
+signal level_loaded(index: int)     ## this peer finished loading a level (local)
+signal level_ready(index: int)      ## host: every peer is in the level (or the barrier timed out); spawn things now
+signal peer_level_ready(id: int)    ## host: one peer reported ready for the current level
 
-enum PeerState { CONNECTING, WELCOMED, IN_GAME }
+enum PeerState { CONNECTING, WELCOMED, LOADING, IN_GAME }
+
+const LEVEL_BARRIER_TIMEOUT := 10.0
+const NO_LEVEL := 255
 
 const PING_INTERVAL := 0.5
 
 @export var isolated_multiplayer := false   ## give this subtree its own SceneMultiplayer (tests, local multi-session)
 @export var player_name := "player"
 @export var spawnable_scenes: Array[PackedScene] = []
+@export var levels: Array[PackedScene] = []   ## optional: levels the session can switch between by index
 
-var level_root: Node
+var level_root: Node        ## where dynamic entities are added (the current level instance)
+var level_container: Node   ## where level instances are placed when `levels` is used
+var current_level := NO_LEVEL
+var level_generation := 0
+var _level_barrier_open := false
+var _level_barrier_t := 0.0
 var transport: NetTransport
 var time: NetTime
 var registry := NetRegistry.new()
@@ -87,6 +99,10 @@ func _process(delta: float) -> void:
 		stats["in_pps"] = _acc["in_p"] / _acc["t"]
 		stats["out_pps"] = _acc["out_p"] / _acc["t"]
 		_acc = {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
+	if is_host and _level_barrier_open:
+		_level_barrier_t += delta
+		if _level_barrier_t >= LEVEL_BARRIER_TIMEOUT:
+			_finish_level_barrier()
 	if not is_host and local_id > 0:
 		_ping_timer += delta
 		if _ping_timer >= PING_INTERVAL:
@@ -109,7 +125,7 @@ func host(t: NetTransport, opts: Dictionary = {}) -> Error:
 	local_id = 1
 	active = true
 	time.is_authority = true
-	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0}
+	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0, "joined": true}
 	session_started.emit(true)
 	peer_joined.emit(1)
 	return OK
@@ -187,6 +203,7 @@ func _on_peer_disconnected(id: int) -> void:
 				despawn(did)
 		if was_in_game:
 			peer_left.emit(id)
+		_check_level_barrier()
 
 func _on_connected_to_server() -> void:
 	local_id = _mp.get_unique_id()
@@ -266,6 +283,8 @@ func _register_core_handlers() -> void:
 	register_handler(NetSchema.Packet.SPAWN, _on_spawn)
 	register_handler(NetSchema.Packet.DESPAWN, _on_despawn)
 	register_handler(NetSchema.Packet.SNAPSHOT, _on_snapshot)
+	register_handler(NetSchema.Packet.LEVEL_CHANGE, _on_level_change)
+	register_handler(NetSchema.Packet.LEVEL_READY, _on_level_ready)
 
 func _on_hello(from: int, r: NetPacketReader) -> void:
 	if not is_host or not peers.has(from):
@@ -277,25 +296,34 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 		_mp.multiplayer_peer.disconnect_peer(from)
 		return
 	peers[from]["name"] = pname
-	peers[from]["state"] = PeerState.WELCOMED
+	peers[from]["state"] = PeerState.LOADING
+	peers[from]["joined"] = false
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.WELCOME)
 	_w.put_u16(from)
 	_w.put_u32(time.tick)
+	_w.put_u8(current_level if levels.size() > 0 else NO_LEVEL)
+	_w.put_u16(level_generation)
 	send(_w.bytes(), from, NetSchema.CH_EVENT, true)
-	# Level is preloaded on both sides in this build, so the peer is in game right away.
-	# Late join: replay every dynamic entity for the newcomer, then announce it.
-	for id in _dynamic:
-		send(_spawn_packet(id), from, NetSchema.CH_EVENT, true)
-	peers[from]["state"] = PeerState.IN_GAME
-	peer_joined.emit(from)
+	# The peer loads the level (or skips if none) and answers LEVEL_READY; then it gets spawns.
 
 func _on_welcome(from: int, r: NetPacketReader) -> void:
 	if from != 1 or is_host:
 		return
 	local_id = r.get_u16()
 	time.tick = r.get_u32()
+	var index := r.get_u8()
+	var generation := r.get_u16()
 	session_started.emit(false)
+	if index != NO_LEVEL and levels.size() > index:
+		_load_level_locally(index, generation)
+	_send_level_ready(generation)
+
+func _send_level_ready(generation: int) -> void:
+	_w.clear()
+	_w.put_u8(NetSchema.Packet.LEVEL_READY)
+	_w.put_u16(generation)
+	send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
 
 func _on_ping(from: int, r: NetPacketReader) -> void:
 	if not is_host:
@@ -322,6 +350,86 @@ func _on_pong(from: int, r: NetPacketReader) -> void:
 		peers[1]["rtt_ms"] = time.rtt_ms
 	else:
 		peers[1] = {"state": PeerState.IN_GAME, "name": "host", "rtt_ms": time.rtt_ms}
+
+# ---------------------------------------------------------------- levels
+
+## Host: switch every peer to levels[index]. Peers load, report ready, then level_ready fires.
+func change_level(index: int) -> void:
+	if not is_host or index < 0 or index >= levels.size():
+		return
+	level_generation += 1
+	for id in peers:
+		if id != local_id:
+			peers[id]["state"] = PeerState.LOADING
+			_w.clear()
+			_w.put_u8(NetSchema.Packet.LEVEL_CHANGE)
+			_w.put_u8(index)
+			_w.put_u16(level_generation)
+			send(_w.bytes(), id, NetSchema.CH_EVENT, true)
+	_load_level_locally(index, level_generation)
+	_level_barrier_open = true
+	_level_barrier_t = 0.0
+	_check_level_barrier()
+
+## Load a level on this peer without networking (initial level before hosting or joining).
+func load_level(index: int) -> void:
+	_load_level_locally(index, level_generation)
+
+func _load_level_locally(index: int, generation: int) -> void:
+	if level_container == null:
+		push_error("netkit: level_container not set")
+		return
+	if level_root and is_instance_valid(level_root) and level_root.get_parent() == level_container:
+		level_root.free()   # immediate, so every entity unregisters before the new scene numbers itself
+	level_root = null
+	_dynamic.clear()
+	_priority.clear()
+	registry.reset_static()
+	current_level = index
+	level_generation = generation
+	var lvl := levels[index].instantiate()
+	lvl.name = "Level"
+	level_container.add_child(lvl)
+	level_root = lvl
+	level_loaded.emit(index)
+
+func _on_level_change(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var index := r.get_u8()
+	var generation := r.get_u16()
+	if index < levels.size():
+		_load_level_locally(index, generation)
+	_send_level_ready(generation)
+
+func _on_level_ready(from: int, r: NetPacketReader) -> void:
+	if not is_host or not peers.has(from):
+		return
+	var generation := r.get_u16()
+	if generation != level_generation:
+		return  # stale: the peer answered an older change
+	# Replay dynamic entities for a peer entering the level, then admit it.
+	for id in _dynamic:
+		send(_spawn_packet(id), from, NetSchema.CH_EVENT, true)
+	peers[from]["state"] = PeerState.IN_GAME
+	if not peers[from].get("joined", false):
+		peers[from]["joined"] = true
+		peer_joined.emit(from)
+	else:
+		peer_level_ready.emit(from)
+	_check_level_barrier()
+
+func _check_level_barrier() -> void:
+	if not _level_barrier_open:
+		return
+	for id in peers:
+		if id != local_id and peers[id]["state"] != PeerState.IN_GAME:
+			return
+	_finish_level_barrier()
+
+func _finish_level_barrier() -> void:
+	_level_barrier_open = false
+	level_ready.emit(current_level)
 
 # ---------------------------------------------------------------- entities
 

@@ -19,6 +19,11 @@ var _shots_taken := 0
 func _ready() -> void:
 	if log_path != "":
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
+	# A level change frees every entity: restart the routine like game code would.
+	Net.level_loaded.connect(func(index: int):
+		_write({"event": "level_loaded", "index": index, "t": snappedf(_t, 0.01)})
+		if _phase != "wait":
+			_set_phase("wait"))
 
 func _me() -> Node3D:
 	var p := Net.find_player(Net.local_id)
