@@ -32,13 +32,95 @@ func _process(delta: float) -> void:
 			_log.close()
 		get_tree().quit()
 		return
-	if _log_t >= 0.25:
+	if _log_t >= 0.1:
 		_log_t = 0.0
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1)})
-	if mode != "grab_throw":
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size()})
+	match mode:
+		"grab_throw":
+			_grab_throw(delta)
+		"grab_hold_quit":
+			_grab_hold_quit(delta)
+		"contest":
+			_contest(delta)
+
+func _grab_hold_quit(delta: float) -> void:
+	# Approach, grab, keep holding until the process exits (holder-disconnect test).
+	_phase_t += delta
+	var me := _me()
+	var prop := _prop()
+	if me == null or prop == null or prop.rb == null:
 		return
+	var ctrl = me
+	match _phase:
+		"wait":
+			if Net.active and Net.local_id > 0 and _t > 1.0:
+				_set_phase("approach")
+		"approach":
+			var to: Vector3 = prop.rb.global_position - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			if to.length() > 1.8:
+				ctrl.bot_move = Vector2(0, -1)
+			else:
+				ctrl.bot_move = Vector2.ZERO
+				if ctrl.grabber.grab_prop(prop):
+					_write({"event": "grabbed", "t": snappedf(_t, 0.01)})
+					_set_phase("hold")
+		"hold":
+			ctrl.bot_move = Vector2.ZERO
+
+func _contest(delta: float) -> void:
+	# Approach; try to grab at t=4 (expect denial while another client holds it); try again at 8.5
+	# (holder has quit by then); throw at 10.
+	_phase_t += delta
+	var me := _me()
+	var prop := _prop()
+	if me == null or prop == null or prop.rb == null:
+		return
+	var ctrl = me
+	match _phase:
+		"wait":
+			if Net.active and Net.local_id > 0 and _t > 1.0:
+				_set_phase("approach")
+		"approach":
+			var to: Vector3 = prop.rb.global_position - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			ctrl.bot_move = Vector2(0, -1) if to.length() > 2.2 else Vector2.ZERO
+			if _t >= 3.0:
+				var ok: bool = ctrl.grabber.grab_prop(prop)
+				_write({"event": "grab_attempt", "n": 1, "optimistic": ok, "t": snappedf(_t, 0.01)})
+				_set_phase("check1")
+		"check1":
+			ctrl.bot_move = Vector2.ZERO
+			if _phase_t >= 1.0:
+				_write({"event": "grab_result", "n": 1, "held": ctrl.grabber.held != null, "state": prop.state, "holder": prop.holder, "t": snappedf(_t, 0.01)})
+				_set_phase("wait2")
+		"wait2":
+			if _t >= 11.0:
+				var to: Vector3 = prop.rb.global_position - me.global_position
+				to.y = 0.0
+				_face(ctrl, to)
+				var ok: bool = ctrl.grabber.grab_prop(prop)
+				_write({"event": "grab_attempt", "n": 2, "optimistic": ok, "t": snappedf(_t, 0.01)})
+				_set_phase("check2")
+		"check2":
+			if _phase_t >= 1.0:
+				_write({"event": "grab_result", "n": 2, "held": ctrl.grabber.held != null, "state": prop.state, "holder": prop.holder, "t": snappedf(_t, 0.01)})
+				_set_phase("carry")
+		"carry":
+			_face(ctrl, Vector3(1, 0, 0))
+			ctrl.head.rotation.x = 0.35
+			if _phase_t > 0.5:
+				ctrl.grabber.throw()
+				_write({"event": "thrown", "t": snappedf(_t, 0.01)})
+				_set_phase("done")
+		"done":
+			ctrl.bot_move = Vector2.ZERO
+
+func _grab_throw(delta: float) -> void:
 	_phase_t += delta
 	var me := _me()
 	var prop := _prop()
@@ -70,7 +152,7 @@ func _process(delta: float) -> void:
 			ctrl.bot_move = Vector2(0, -1) if _phase_t < 0.8 else Vector2.ZERO
 			if _phase_t > 1.5:
 				ctrl.grabber.throw()
-				_write({"event": "thrown", "t": snappedf(_t, 0.01), "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
+				_write({"event": "thrown", "t": snappedf(_t, 0.01), "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
 				_set_phase("done")
 		"done":
 			ctrl.bot_move = Vector2.ZERO

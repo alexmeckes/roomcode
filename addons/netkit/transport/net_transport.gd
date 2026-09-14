@@ -22,6 +22,10 @@ func leave() -> void:
 	peer = null
 	lag_sim = null
 
+## Called by the session when a peer connects; transports may tune per-peer settings.
+func on_peer_connected(_id: int) -> void:
+	pass
+
 func supports_invites() -> bool:
 	return false
 

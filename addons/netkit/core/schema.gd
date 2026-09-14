@@ -26,6 +26,8 @@ enum Packet {
 	RELEASE = 23,
 	REST = 24,
 	COHOLD_TARGET = 25,
+	RELEASE_END = 26,   # releaser -> host: my thrown prop came to rest here, take it back
+	HANDBACK = 27,      # host -> releaser: I am taking the prop back from this state
 	LEVEL_CHANGE = 30,
 	LEVEL_READY = 31,
 	LATE_JOIN = 32,

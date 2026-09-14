@@ -12,6 +12,22 @@ func kind() -> String:
 func describe() -> String:
 	return "enet %s:%d" % [address, port]
 
+## Retransmit up to 5 times, declare the peer gone after 2-4 s of silence.
+const TIMEOUT_LIMIT := 5
+const TIMEOUT_MIN_MS := 2000
+const TIMEOUT_MAX_MS := 4000
+
+func _enet() -> ENetMultiplayerPeer:
+	return (lag_sim.inner if lag_sim else peer) as ENetMultiplayerPeer
+
+func on_peer_connected(id: int) -> void:
+	var e := _enet()
+	if e == null:
+		return
+	var pp := e.get_peer(id)
+	if pp:
+		pp.set_timeout(TIMEOUT_LIMIT, TIMEOUT_MIN_MS, TIMEOUT_MAX_MS)
+
 func host(opts: Dictionary = {}) -> Error:
 	port = int(opts.get("port", DEFAULT_PORT))
 	var p := ENetMultiplayerPeer.new()

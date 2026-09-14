@@ -145,6 +145,8 @@ func in_game_peers() -> Array:
 # ---------------------------------------------------------------- transport callbacks
 
 func _on_peer_connected(id: int) -> void:
+	if transport:
+		transport.on_peer_connected(id)
 	if is_host:
 		peers[id] = {"state": PeerState.CONNECTING, "name": "", "rtt_ms": 0.0}
 
@@ -202,7 +204,7 @@ func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
 		return
 	var r := NetPacketReader.new(packet)
 	var type := r.get_u8()
-	if type >= NetSchema.Packet.GRAB and type <= NetSchema.Packet.COHOLD_TARGET:
+	if type >= NetSchema.Packet.GRAB and type <= NetSchema.Packet.HANDBACK:
 		var id := r.get_u16()
 		var e = registry.get_entity(id)
 		if e:

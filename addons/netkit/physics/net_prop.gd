@@ -1,30 +1,32 @@
 class_name NetProp
 extends NetEntity
-## A grabbable, throwable RigidBody3D under host authority with holder authority while held and for
-## a short window after release. States follow section 8 of the research report:
-##   AT_REST     host owns, body asleep, zero bandwidth
-##   SIMULATING  host simulates, peers interpolate frozen-kinematic proxies
-##   HELD        holder owns; prop rides the holder's hand on every peer; nothing streamed
-##   RELEASED    releaser authored the release state and keeps local authority for ~RTT, then hands back
+## A grabbable, throwable RigidBody3D. Authority model (research report section 8, Gaffer's rule):
+##   AT_REST     host owns; body asleep; zero bandwidth
+##   SIMULATING  host simulates and streams; peers interpolate frozen-kinematic proxies
+##   HELD        holder owns; the prop rides the holder's hand on every peer; nothing streamed
+##   RELEASED    the releaser keeps authority and streams its own simulation until the prop comes to
+##               rest (or a safety timeout), then hands it back. The thrower's view is the truth, so the
+##               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
 ## CO_HELD is not in this build.
 
 const REST_FRAMES := 16
-const MAX_RELEASE_WINDOW_TICKS := 15
+const MAX_RELEASE_MS := 6000.0
 const SMOOTH_RATE := 12.0
 
 var rb: RigidBody3D
 var state: int = NetSchema.PropState.SIMULATING
 var holder := 0
+var authority_peer := 1
 var ownership_seq := 0
 var authority_seq := 0
 
 var _hand: Node3D
 var _still_frames := 0
-var _release_until_tick := -1
+var _release_started_ms := 0
 var _visual_offset := Vector3.ZERO
 var _saved_layer := 1
 var _saved_mask := 1
-var _wake_sent := false
+var _latest_state: Array = []   # host: last state streamed by the releaser
 
 signal state_changed(new_state: int, holder: int)
 
@@ -47,21 +49,25 @@ func _ready() -> void:
 
 func _on_session_started(is_host: bool) -> void:
 	holder = 0
+	authority_peer = 1
+	state = NetSchema.PropState.SIMULATING
 	if is_host:
 		_go_live()
-		state = NetSchema.PropState.SIMULATING
 	else:
 		_make_proxy()
-		state = NetSchema.PropState.SIMULATING
 
-## Host: a late joiner needs the current state of anything that is not being streamed.
+## Host: a late joiner needs the current state of anything not currently streamed to it.
 func _on_peer_joined(peer: int) -> void:
 	if session == null or not session.is_host or peer == session.local_id:
 		return
-	if state == NetSchema.PropState.HELD:
-		session.send_entity_event(self, NetSchema.Packet.GRAB_ACK, _grab_payload(), peer)
-	elif state == NetSchema.PropState.AT_REST:
-		session.send_entity_event(self, NetSchema.Packet.REST, _pose_payload(), peer)
+	match state:
+		NetSchema.PropState.HELD:
+			session.send_entity_event(self, NetSchema.Packet.GRAB_ACK, _grab_payload(), peer)
+		NetSchema.PropState.AT_REST:
+			session.send_entity_event(self, NetSchema.Packet.REST, _pose_payload(), peer)
+		NetSchema.PropState.RELEASED:
+			if not _latest_state.is_empty():
+				session.send_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(_latest_state), peer)
 
 # ---------------------------------------------------------------- body modes
 
@@ -98,30 +104,36 @@ func _apply_state(pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3) -> 
 func is_held_locally() -> bool:
 	return state == NetSchema.PropState.HELD and holder == session.local_id
 
-func in_release_window() -> bool:
-	return state == NetSchema.PropState.RELEASED and session.time.tick < _release_until_tick
+func is_authority_local() -> bool:
+	return authority_peer == session.local_id
+
+func _current_state() -> Array:
+	return [rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity]
 
 # ---------------------------------------------------------------- payloads
 
 func _pose_payload() -> PackedByteArray:
 	var w := NetPacketWriter.new()
+	w.put_u32(session.time.tick)
 	w.put_pos(rb.global_position)
 	w.put_quat(rb.global_basis.get_rotation_quaternion())
 	return w.bytes()
 
 func _grab_payload() -> PackedByteArray:
 	var w := NetPacketWriter.new()
+	w.put_u32(session.time.tick)
 	w.put_u16(holder)
 	w.put_u16(ownership_seq)
 	return w.bytes()
 
-func _release_payload(lin: Vector3, ang: Vector3) -> PackedByteArray:
+func _state_payload_from(st: Array) -> PackedByteArray:
 	var w := NetPacketWriter.new()
+	w.put_u32(session.time.tick)
 	w.put_u16(authority_seq)
-	w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), lin, ang)
+	w.put_body_state(st[0], st[1], st[2], st[3])
 	return w.bytes()
 
-# ---------------------------------------------------------------- grab / release API (call on any peer)
+# ---------------------------------------------------------------- grab / release API (any peer)
 
 ## Returns true if the grab was applied locally (optimistically on clients).
 func request_grab(hand: Node3D) -> bool:
@@ -131,6 +143,7 @@ func request_grab(hand: Node3D) -> bool:
 		return false
 	ownership_seq += 1
 	holder = session.local_id
+	authority_peer = session.local_id
 	state = NetSchema.PropState.HELD
 	_attach(hand)
 	state_changed.emit(state, holder)
@@ -140,7 +153,7 @@ func request_grab(hand: Node3D) -> bool:
 		session.send_entity_event(self, NetSchema.Packet.GRAB, _grab_payload(), 1)
 	return true
 
-## Release with the given world-space velocities. The releaser authors the release frame.
+## Release with world-space velocities. The releaser authors the release frame and keeps simulating.
 func release(lin: Vector3, ang: Vector3 = Vector3.ZERO) -> void:
 	if not is_held_locally():
 		return
@@ -149,36 +162,89 @@ func release(lin: Vector3, ang: Vector3 = Vector3.ZERO) -> void:
 	holder = 0
 	_go_live()
 	_apply_state(pose.origin, pose.basis.get_rotation_quaternion(), lin, ang)
+	_still_frames = 0
+	var st := [pose.origin, pose.basis.get_rotation_quaternion(), lin, ang]
 	if session.is_host:
 		state = NetSchema.PropState.SIMULATING
-		_still_frames = 0
-		session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _release_payload(lin, ang))
+		authority_peer = 1
+		session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(st))
 	else:
 		state = NetSchema.PropState.RELEASED
-		var window := int(ceil(session.time.ms_to_ticks(session.time.rtt_ms))) + 2
-		_release_until_tick = session.time.tick + mini(window, MAX_RELEASE_WINDOW_TICKS)
-		session.send_entity_event(self, NetSchema.Packet.RELEASE, _release_payload(lin, ang), 1)
+		authority_peer = session.local_id
+		_release_started_ms = Time.get_ticks_msec()
+		session.send_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(st), 1)
 	state_changed.emit(state, holder)
+
+## Client: our thrown prop stopped. Hand it back exactly where it is; no correction for us.
+func _finish_release_locally() -> void:
+	var pose := rb.global_transform
+	session.send_entity_event(self, NetSchema.Packet.RELEASE_END, _pose_payload(), 1)
+	authority_peer = 1
+	state = NetSchema.PropState.AT_REST
+	_make_proxy()
+	buffer.clear()
+	buffer.push(float(session.time.tick), pose.origin, pose.basis.get_rotation_quaternion())
+	_visual_offset = Vector3.ZERO
+	state_changed.emit(state, holder)
+
+## Client: the host took the prop back (timeout or its own decision). Become a proxy, smoothly.
+func _end_release_window(st: Array) -> void:
+	var here := rb.global_position
+	_make_proxy()
+	authority_peer = 1
+	state = NetSchema.PropState.SIMULATING
+	buffer.clear()
+	buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
+	_visual_offset = here - st[0]
+	if _visual_offset.length() > 1.5:
+		_visual_offset = Vector3.ZERO
+	state_changed.emit(state, holder)
+
+## Host: take authority back from a peer, from the given state, and tell everyone.
+func _host_take_over(st: Array, tell_releaser: int = 0) -> void:
+	var releaser := authority_peer
+	holder = 0
+	authority_peer = 1
+	_go_live()
+	_apply_state(st[0], st[1], st[2], st[3])
+	state = NetSchema.PropState.SIMULATING
+	_still_frames = 0
+	_latest_state = []
+	state_changed.emit(state, holder)
+	if tell_releaser > 0 and session.peers.has(tell_releaser):
+		session.send_entity_event(self, NetSchema.Packet.HANDBACK, _state_payload_from(st), tell_releaser)
+	session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(st), releaser)
 
 # ---------------------------------------------------------------- events
 
 func handle_event(type: int, from: int, r: NetPacketReader) -> void:
+	var event_tick := r.get_u32()
+	# Any event from the host resets the stream: snapshots older than it are stale and must not
+	# undo the event (unreliable and reliable channels reorder against each other).
+	if from == 1 and not session.is_host:
+		last_snapshot_tick = maxi(last_snapshot_tick, int(event_tick))
 	match type:
 		NetSchema.Packet.GRAB:
 			if not session.is_host:
 				return
 			var seq := r.get_u16()
-			r.get_u16()  # holder as seen by the client (itself)
+			r.get_u16()
 			if state == NetSchema.PropState.HELD and holder != from:
 				session.send_entity_event(self, NetSchema.Packet.GRAB_DENIED, PackedByteArray(), from)
 				return
+			var previous_authority := authority_peer
 			ownership_seq = maxi(seq, ownership_seq + 1)
 			holder = from
+			authority_peer = from
 			state = NetSchema.PropState.HELD
+			_latest_state = []
 			var p := session.find_player(from)
 			_attach(p.hand() if p else null)
 			state_changed.emit(state, holder)
+			# Everyone but the grabber attaches it to the grabber's hand (including a previous releaser).
 			session.broadcast_entity_event(self, NetSchema.Packet.GRAB_ACK, _grab_payload(), from)
+			if previous_authority != 1 and previous_authority != from:
+				pass  # the GRAB_ACK above already strips their authority
 		NetSchema.Packet.GRAB_ACK:
 			if session.is_host:
 				return
@@ -186,9 +252,10 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			var seq := r.get_u16()
 			if h == session.local_id:
 				ownership_seq = maxi(ownership_seq, seq)
-				return  # we applied it optimistically
+				return
 			ownership_seq = seq
 			holder = h
+			authority_peer = h
 			state = NetSchema.PropState.HELD
 			var p := session.find_player(h)
 			_attach(p.hand() if p else null)
@@ -197,6 +264,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			if session.is_host or not is_held_locally():
 				return
 			holder = 0
+			authority_peer = 1
 			state = NetSchema.PropState.SIMULATING
 			_make_proxy()
 			state_changed.emit(state, holder)
@@ -204,76 +272,106 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			var seq := r.get_u16()
 			var st := r.get_body_state()
 			if session.is_host:
-				if holder != from:
+				if state != NetSchema.PropState.HELD or holder != from:
 					return
 				authority_seq = maxi(seq, authority_seq + 1)
 				holder = 0
-				state = NetSchema.PropState.SIMULATING
-				_still_frames = 0
-				_go_live()
-				_apply_state(st[0], st[1], st[2], st[3])
+				authority_peer = from
+				state = NetSchema.PropState.RELEASED
+				_release_started_ms = Time.get_ticks_msec()
+				_make_proxy()
+				rb.global_transform = Transform3D(Basis(st[1]), st[0])
+				buffer.clear()
+				buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
+				_latest_state = st
 				state_changed.emit(state, holder)
-				# Everyone else detaches and starts proxying from the authored release frame.
-				var w := NetPacketWriter.new()
-				w.put_u16(authority_seq)
-				w.put_body_state(st[0], st[1], st[2], st[3])
-				session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, w.bytes(), from)
+				session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(st), from)
 			else:
-				if is_held_locally() or in_release_window():
+				if is_held_locally() or is_authority_local():
 					return
 				authority_seq = seq
 				holder = 0
+				authority_peer = 1
 				state = NetSchema.PropState.SIMULATING
 				_make_proxy()
 				buffer.clear()
 				buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
 				rb.global_transform = Transform3D(Basis(st[1]), st[0])
+				_visual_offset = Vector3.ZERO
 				state_changed.emit(state, holder)
+		NetSchema.Packet.RELEASE_END:
+			if not session.is_host or state != NetSchema.PropState.RELEASED or from != authority_peer:
+				return
+			var pos := r.get_pos()
+			var rot := r.get_quat()
+			_host_take_over([pos, rot, Vector3.ZERO, Vector3.ZERO])
+		NetSchema.Packet.HANDBACK:
+			if session.is_host or from != 1:
+				return
+			r.get_u16()
+			var st := r.get_body_state()
+			if state == NetSchema.PropState.RELEASED and is_authority_local():
+				_end_release_window(st)
 		NetSchema.Packet.REST:
 			if session.is_host:
 				return
 			var pos := r.get_pos()
 			var rot := r.get_quat()
-			if is_held_locally() or in_release_window():
+			if is_held_locally() or is_authority_local():
 				return
+			var here := rb.global_position
 			state = NetSchema.PropState.AT_REST
 			holder = 0
 			_make_proxy()
 			buffer.clear()
+			buffer.push(float(session.time.tick), pos, rot)
 			rb.global_transform = Transform3D(Basis(rot), pos)
-			_visual_offset = Vector3.ZERO
+			_visual_offset = (here - pos) if (here - pos).length() < 1.0 else Vector3.ZERO
 			state_changed.emit(state, holder)
 
 func on_peer_left(peer: int) -> void:
-	# Host only: a holder dropped; the prop stays where the hand was, at rest, host-owned.
-	if session == null or not session.is_host or holder != peer:
+	if session == null or not session.is_host or authority_peer != peer:
 		return
-	holder = 0
-	var pose := rb.global_transform
-	_go_live()
-	_apply_state(pose.origin, pose.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO)
-	state = NetSchema.PropState.SIMULATING
-	_still_frames = 0
-	session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _release_payload(Vector3.ZERO, Vector3.ZERO))
-	state_changed.emit(state, holder)
+	# A holder or releaser dropped: take the prop back from the last thing we knew.
+	var st: Array
+	if state == NetSchema.PropState.RELEASED and not _latest_state.is_empty():
+		st = _latest_state
+	else:
+		var pose := rb.global_transform
+		st = [pose.origin, pose.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO]
+	_host_take_over(st)
 
 # ---------------------------------------------------------------- snapshots
 
 func should_send_from_host() -> bool:
-	return state == NetSchema.PropState.SIMULATING
+	return state == NetSchema.PropState.SIMULATING or (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty())
+
+func should_send_from_client() -> bool:
+	return state == NetSchema.PropState.RELEASED and is_authority_local()
 
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
-	w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity)
+	if session.is_host and state == NetSchema.PropState.RELEASED:
+		w.put_body_state(_latest_state[0], _latest_state[1], _latest_state[2], _latest_state[3])
+	else:
+		w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity)
 
 func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
-	if session.is_host or from != 1:
-		return
 	if tick <= last_snapshot_tick:
+		return
+	if session.is_host:
+		if state != NetSchema.PropState.RELEASED or from != authority_peer:
+			return
+		last_snapshot_tick = tick
+		var st := r.get_body_state()
+		_latest_state = st
+		buffer.push(float(tick), st[0], st[1], st[2], st[3])
+		return
+	if from != 1:
 		return
 	last_snapshot_tick = tick
 	var st := r.get_body_state()
-	if is_held_locally():
-		return
+	if is_held_locally() or is_authority_local():
+		return  # the host is echoing our own stream, or we hold it
 	buffer.push(float(tick), st[0], st[1], st[2], st[3])
 	if state == NetSchema.PropState.AT_REST:
 		state = NetSchema.PropState.SIMULATING
@@ -285,28 +383,41 @@ func _physics_process(delta: float) -> void:
 	if rb == null or session == null or not session.active:
 		return
 	if session.is_host:
-		_host_step()
+		_host_step(delta)
 		return
 	match state:
 		NetSchema.PropState.HELD:
 			if _hand:
 				rb.global_transform = _hand.global_transform
 		NetSchema.PropState.RELEASED:
-			if session.time.tick >= _release_until_tick:
-				_end_release_window()
+			if is_authority_local():
+				if _is_still():
+					_still_frames += 1
+				else:
+					_still_frames = 0
+				if _still_frames >= REST_FRAMES:
+					_finish_release_locally()
+			else:
+				_proxy_step(delta)
 		NetSchema.PropState.SIMULATING:
 			_proxy_step(delta)
 		NetSchema.PropState.AT_REST:
-			pass
+			_settle_step(delta)
 
-func _host_step() -> void:
+func _is_still() -> bool:
+	return rb.sleeping or (rb.linear_velocity.length_squared() < 0.0001 and rb.angular_velocity.length_squared() < 0.0001)
+
+func _host_step(delta: float) -> void:
 	match state:
 		NetSchema.PropState.HELD:
 			if _hand:
 				rb.global_transform = _hand.global_transform
+		NetSchema.PropState.RELEASED:
+			_proxy_step(delta)
+			if Time.get_ticks_msec() - _release_started_ms > MAX_RELEASE_MS and not _latest_state.is_empty():
+				_host_take_over(_latest_state, authority_peer)
 		NetSchema.PropState.SIMULATING, NetSchema.PropState.AT_REST:
-			var still := rb.sleeping or (rb.linear_velocity.length_squared() < 0.0001 and rb.angular_velocity.length_squared() < 0.0001)
-			_still_frames = _still_frames + 1 if still else 0
+			_still_frames = _still_frames + 1 if _is_still() else 0
 			if state == NetSchema.PropState.SIMULATING and _still_frames >= REST_FRAMES:
 				state = NetSchema.PropState.AT_REST
 				session.broadcast_entity_event(self, NetSchema.Packet.REST, _pose_payload())
@@ -315,20 +426,17 @@ func _host_step() -> void:
 				state = NetSchema.PropState.SIMULATING
 				state_changed.emit(state, holder)
 
-func _end_release_window() -> void:
-	# Hand back to the host stream. Keep the visual where the local sim left it and decay toward the stream.
-	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
-	var here := rb.global_position
-	_make_proxy()
-	state = NetSchema.PropState.SIMULATING
-	_visual_offset = (here - s["pos"]) if not s.is_empty() else Vector3.ZERO
-	if _visual_offset.length() > 1.0:
-		_visual_offset = Vector3.ZERO  # too far off: snap
-	state_changed.emit(state, holder)
-
 func _proxy_step(delta: float) -> void:
 	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
 	if s.is_empty():
 		return
 	_visual_offset = _visual_offset.lerp(Vector3.ZERO, clampf(SMOOTH_RATE * delta, 0.0, 1.0))
 	rb.global_transform = Transform3D(Basis(s["rot"]), s["pos"] + _visual_offset)
+
+func _settle_step(delta: float) -> void:
+	if _visual_offset.length_squared() < 0.000001:
+		return
+	_visual_offset = _visual_offset.lerp(Vector3.ZERO, clampf(SMOOTH_RATE * delta, 0.0, 1.0))
+	var l := buffer.latest()
+	if not l.is_empty():
+		rb.global_transform = Transform3D(Basis(l["rot"]), (l["pos"] as Vector3) + _visual_offset)
