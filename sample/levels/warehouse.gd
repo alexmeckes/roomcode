@@ -3,10 +3,14 @@ extends Node3D
 ## which is what gives static entities matching ids.
 
 @export var prop_scene: PackedScene = preload("res://sample/props/prop_box.tscn")
-@export var prop_count := 24
+@export var prop_count := 24: set = set_prop_count
 @export var size := 30.0
 
 func _ready() -> void:
+	# Harness: --props=N must apply before the grid is built so static ids stay 1..N on every peer.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--props="):
+			prop_count = int(a.substr(8))
 	_add_box("Floor", Vector3(0, -0.5, 0), Vector3(size, 1, size), Color(0.35, 0.37, 0.4))
 	for i in 4:
 		var a := i * PI / 2
@@ -26,13 +30,24 @@ func _ready() -> void:
 	e.ambient_light_color = Color(0.6, 0.6, 0.65)
 	env.environment = e
 	add_child(env)
-	# Props in a grid on the +Z side of the room.
-	var cols := 6
+	_spawn_props()
+
+## Props in a grid on the +Z side of the room. Deterministic order gives identical static ids everywhere.
+func _spawn_props() -> void:
+	for c in get_children():
+		if c.name.begins_with("Prop"):
+			c.free()
+	var cols := 6 if prop_count <= 48 else 15
 	for i in prop_count:
 		var p := prop_scene.instantiate()
-		p.name = "Prop%02d" % i
-		p.position = Vector3(-3.0 + (i % cols) * 1.2, 0.5 + (i / cols) * 0.0, 4.0 + (i / cols) * 1.2)
+		p.name = "Prop%03d" % i
+		p.position = Vector3(-3.0 - (cols - 6) * 0.6 + (i % cols) * 1.2, 0.5, 4.0 + (i / cols) * 1.2)
 		add_child(p)
+
+func set_prop_count(n: int) -> void:
+	prop_count = n
+	if is_inside_tree():
+		_spawn_props()
 
 func _add_box(n: String, pos: Vector3, sz: Vector3, color: Color) -> void:
 	var body := StaticBody3D.new()

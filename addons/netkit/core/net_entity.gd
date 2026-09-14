@@ -39,6 +39,11 @@ func should_send_from_host() -> bool:
 func should_send_from_client() -> bool:
 	return false
 
+## Relative importance of this entity's snapshot for a given peer this tick. Accumulates across ticks
+## while the entity is left out of a capped packet, so nothing starves. Default: everything equal.
+func send_priority(_to_peer: int) -> float:
+	return 1.0
+
 ## Write this entity's snapshot body. The session writes the [id, kind, len] prefix.
 func write_snapshot(_w: NetPacketWriter, _tick: int) -> void:
 	pass

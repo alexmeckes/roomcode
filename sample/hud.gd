@@ -25,7 +25,7 @@ func _process(delta: float) -> void:
 				counts[e.state] = counts.get(e.state, 0) + 1
 				if e.holder != 0:
 					held += 1
-		lines.append("props: rest %d  sim %d  held %d  released %d   entities %d" % [counts.get(0, 0), counts.get(1, 0), counts.get(2, 0), counts.get(3, 0), s.registry.count()])
+		lines.append("props: rest %d  sim %d  held %d  released %d   entities %d   snapshot: %d entries, %d deferred, %d pkts" % [counts.get(0, 0), counts.get(1, 0), counts.get(2, 0), counts.get(3, 0), s.registry.count(), s.stats_snapshot["entries"], s.stats_snapshot["deferred"], s.stats_snapshot["packets"]])
 		var me := s.find_player(s.local_id)
 		if me and me.body:
 			var g: NetGrabber = me.body.get_node_or_null("NetGrabber")

@@ -27,6 +27,7 @@ var _visual_offset := Vector3.ZERO
 var _saved_layer := 1
 var _saved_mask := 1
 var _latest_state: Array = []   # host: last state streamed by the releaser
+var _last_interaction_ms := -100000
 
 signal state_changed(new_state: int, holder: int)
 
@@ -142,6 +143,7 @@ func request_grab(hand: Node3D) -> bool:
 	if state == NetSchema.PropState.HELD:
 		return false
 	ownership_seq += 1
+	_last_interaction_ms = Time.get_ticks_msec()
 	holder = session.local_id
 	authority_peer = session.local_id
 	state = NetSchema.PropState.HELD
@@ -202,6 +204,7 @@ func _end_release_window(st: Array) -> void:
 
 ## Host: take authority back from a peer, from the given state, and tell everyone.
 func _host_take_over(st: Array, tell_releaser: int = 0) -> void:
+	_last_interaction_ms = Time.get_ticks_msec()
 	var releaser := authority_peer
 	holder = 0
 	authority_peer = 1
@@ -234,6 +237,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 				return
 			var previous_authority := authority_peer
 			ownership_seq = maxi(seq, ownership_seq + 1)
+			_last_interaction_ms = Time.get_ticks_msec()
 			holder = from
 			authority_peer = from
 			state = NetSchema.PropState.HELD
@@ -342,6 +346,15 @@ func on_peer_left(peer: int) -> void:
 	_host_take_over(st)
 
 # ---------------------------------------------------------------- snapshots
+
+func send_priority(to_peer: int) -> float:
+	var prio := 1.0 + minf(rb.linear_velocity.length(), 10.0) * 0.3
+	if Time.get_ticks_msec() - _last_interaction_ms < 3000:
+		prio += 3.0
+	var p := session.find_player(to_peer)
+	if p and p.body:
+		prio /= 1.0 + rb.global_position.distance_to(p.body.global_position) / 10.0
+	return prio
 
 func should_send_from_host() -> bool:
 	return state == NetSchema.PropState.SIMULATING or (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty())

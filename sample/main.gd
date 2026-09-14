@@ -11,12 +11,12 @@ var opts := {}
 var menu: Control
 
 func _ready() -> void:
+	_parse_args()
 	_setup_input()
 	Net.level_root = $Level
 	Net.spawnable_scenes = [player_scene]
 	Net.peer_joined.connect(_on_peer_joined)
 	Net.session_ended.connect(_on_session_ended)
-	_parse_args()
 	Net.debug_ping = opts.has("debug-ping")
 	if opts.has("debug-ping"):
 		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
@@ -118,9 +118,14 @@ func _join() -> void:
 	if err != OK:
 		push_error("join failed: %d" % err)
 
+var _spawn_index := 0
+
 func _on_peer_joined(id: int) -> void:
 	if Net.is_host:
-		Net.spawn(0, id, $Level.spawn_point(id))
+		# Spawn slots by join order, never by peer id: random ids collide modulo the slot count and two
+		# capsules spawned inside each other cannot move (seen once in CI).
+		Net.spawn(0, id, $Level.spawn_point(_spawn_index))
+		_spawn_index += 1
 
 func _on_session_ended(reason: String) -> void:
 	print("session ended: " + reason)

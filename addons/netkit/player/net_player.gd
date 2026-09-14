@@ -21,6 +21,9 @@ func _ready() -> void:
 func hand() -> Node3D:
 	return body.get_node_or_null(hand_path) as Node3D
 
+func send_priority(_to_peer: int) -> float:
+	return 4.0
+
 func should_send_from_client() -> bool:
 	return is_local_authority()
 
@@ -64,13 +67,37 @@ func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
 	# Rotation packs yaw in the quaternion and pitch in the (unused) angular field's x.
 	buffer.push(float(tick), pos, Quaternion(Vector3.UP, yaw), vel, Vector3(pitch, 0, 0))
 
-func _physics_process(_delta: float) -> void:
+@export var push_impulse := 0.6   ## impulse per physics frame applied to live rigid bodies we walk into
+
+## Apply a push to any unfrozen RigidBody3D the character slid against this frame. Live bodies are
+## the host's simulation, or a prop this peer currently has authority over.
+static func push_props(cb: CharacterBody3D, impulse: float) -> void:
+	for i in cb.get_slide_collision_count():
+		var c := cb.get_slide_collision(i)
+		var rb := c.get_collider() as RigidBody3D
+		if rb and not rb.freeze:
+			var n := c.get_normal()
+			n.y = minf(n.y, 0.0)  # push sideways/down, never lift
+			rb.apply_impulse(-n * impulse, c.get_position() - rb.global_position)
+
+func _physics_process(delta: float) -> void:
 	if is_local_authority() or session == null or not session.active:
 		return
 	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
 	if s.is_empty():
 		return
-	body.global_position = s["pos"]
+	var target: Vector3 = s["pos"]
+	if session.is_host and body is CharacterBody3D:
+		# On the host, walk the remote copy toward its reported position so it collides with and
+		# pushes simulating props. If something blocks it, snap: the client's position is authoritative.
+		var cb := body as CharacterBody3D
+		cb.velocity = (target - cb.global_position) / maxf(delta, 0.0001)
+		cb.move_and_slide()
+		push_props(cb, push_impulse)
+		if cb.global_position.distance_to(target) > 0.5:
+			cb.global_position = target
+	else:
+		body.global_position = target
 	body.rotation.y = (s["rot"] as Quaternion).get_euler().y
 	if head:
 		head.rotation.x = (s["ang"] as Vector3).x

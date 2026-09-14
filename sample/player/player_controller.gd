@@ -62,5 +62,6 @@ func _physics_process(delta: float) -> void:
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
 	move_and_slide()
+	NetPlayer.push_props(self, net.push_impulse)
 	net.set_flag(0, input.length() > 0.1)
 	net.set_flag(1, not is_on_floor())
