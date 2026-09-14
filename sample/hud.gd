@@ -35,5 +35,7 @@ func _process(delta: float) -> void:
 				var aim := g.aim_prop() if g else null
 				if aim:
 					lines.append("aim: prop %d state %d holder %d" % [aim.net_id, aim.state, aim.holder])
+	if s.active and s.transport and s.transport.supports_invites() and s.is_host:
+		lines.append("Shift+Tab overlay > invite, or Esc > Invite friends button")
 	lines.append("E grab/drop  LMB throw  Shift sprint  Esc mouse")
 	label.text = "\n".join(lines)

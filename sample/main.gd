@@ -29,7 +29,23 @@ func _ready() -> void:
 		b.screenshot_path = String(opts.get("screenshot", ""))
 		b.screenshot_at = float(opts.get("screenshot-at", 4.0))
 		add_child(b)
-	if OS.has_feature("host") or opts.has("host"):
+	# Steam invites: launched from the overlay (+connect_lobby <id>) or accepted while running.
+	var launch_lobby := NetSteamTransport.launch_lobby_from_args() if NetSteamTransport.is_available() else 0
+	if NetSteamTransport.is_available():
+		Engine.get_singleton("Steam").join_requested.connect(func(lobby: int, _friend: int):
+			if Net.active:
+				Net.leave("joining_invite")
+			opts["transport"] = "steam"
+			opts["code"] = str(lobby)
+			opts.erase("host")
+			if menu:
+				menu.visible = false
+			_join())
+	if launch_lobby != 0:
+		opts["transport"] = "steam"
+		opts["code"] = str(launch_lobby)
+		_join()
+	elif OS.has_feature("host") or opts.has("host"):
 		_host()
 	elif OS.has_feature("client") or opts.has("join"):
 		_join()
@@ -43,7 +59,21 @@ func _parse_args() -> void:
 			opts[kv[0]] = kv[1] if kv.size() > 1 else true
 
 func _make_transport() -> NetTransport:
-	if String(opts.get("transport", "enet")) == "webrtc":
+	var kind := String(opts.get("transport", "enet"))
+	if kind == "steam":
+		if not NetSteamTransport.is_available():
+			push_error("Steam transport unavailable: install GodotSteam (tools/fetch_extensions.sh godotsteam) and run Steam")
+		var t := NetSteamTransport.new()
+		t.room_created.connect(func(code: String):
+			print("steam lobby: " + code)
+			var cf := String(opts.get("code-file", ""))
+			if cf != "":
+				var f := FileAccess.open(cf, FileAccess.WRITE)
+				if f:
+					f.store_string(code)
+					f.close())
+		return t
+	if kind == "webrtc":
 		if not NetWebRTCTransport.is_available():
 			push_error("WebRTC transport unavailable: install the webrtc-native extension (tools/fetch_extensions.sh webrtc)")
 		var t := NetWebRTCTransport.new()
@@ -82,6 +112,8 @@ func _join() -> void:
 	o["address"] = String(j) if j is String else "127.0.0.1"
 	if o["code"] == "" and j is String and String(j).length() == 6 and not String(j).contains("."):
 		o["code"] = String(j)  # --join=ROOMCODE
+	if o["code"] == "" and j is String and String(j).is_valid_int() and String(j).length() > 8:
+		o["code"] = String(j)  # --join=<steam lobby id>
 	var err := Net.join(_make_transport(), o)
 	if err != OK:
 		push_error("join failed: %d" % err)
@@ -108,8 +140,10 @@ func _show_menu() -> void:
 	menu.add_child(box)
 	var title := Label.new(); title.text = "netkit sample"; box.add_child(title)
 	var transport := OptionButton.new()
-	transport.add_item("ENet (LAN / localhost)"); transport.add_item("WebRTC (room code via signaling)")
-	transport.selected = 1 if String(opts.get("transport", "enet")) == "webrtc" else 0
+	transport.add_item("ENet (LAN / localhost)"); transport.add_item("WebRTC (room code via signaling)"); transport.add_item("Steam (lobby + invites)")
+	transport.selected = {"enet": 0, "webrtc": 1, "steam": 2}.get(String(opts.get("transport", "enet")), 0)
+	if not NetSteamTransport.is_available():
+		transport.set_item_disabled(2, true)
 	box.add_child(transport)
 	var sig := LineEdit.new(); sig.placeholder_text = "signaling url (ws://127.0.0.1:8787)"; box.add_child(sig)
 	var addr := LineEdit.new(); addr.placeholder_text = "address (127.0.0.1) or room code"; box.add_child(addr)
@@ -120,7 +154,7 @@ func _show_menu() -> void:
 	var apply := func():
 		opts["lag"] = lag.text if lag.text != "" else "0"
 		opts["loss"] = loss.text if loss.text != "" else "0"
-		opts["transport"] = "webrtc" if transport.selected == 1 else "enet"
+		opts["transport"] = ["enet", "webrtc", "steam"][transport.selected]
 		if sig.text != "":
 			opts["signal"] = sig.text
 	hostb.pressed.connect(func():
@@ -130,9 +164,13 @@ func _show_menu() -> void:
 	joinb.pressed.connect(func():
 		apply.call()
 		opts["join"] = addr.text if addr.text != "" else "127.0.0.1"
-		opts["code"] = addr.text if transport.selected == 1 else ""
+		opts["code"] = addr.text if transport.selected >= 1 else ""
 		menu.visible = false
 		_join())
+	var invite := Button.new(); invite.text = "Invite friends (Steam overlay)"; box.add_child(invite)
+	invite.pressed.connect(func():
+		if Net.transport and Net.transport.supports_invites():
+			Net.transport.invite_overlay())
 	$HUD.add_child(menu)
 
 func _setup_input() -> void:

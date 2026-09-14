@@ -29,6 +29,10 @@ interpolation_delay_ticks=3
 world_bound=300.0
 snapshot_byte_cap=1200
 
+[steam]
+
+multiplayer_peer/max_channels=6
+
 [physics]
 
 common/physics_interpolation=true
