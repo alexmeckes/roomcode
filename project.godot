@@ -1,0 +1,39 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; but this file was hand-authored for the initial scaffold.
+
+config_version=5
+
+[application]
+
+config/name="netkit"
+run/main_scene="res://sample/main.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[autoload]
+
+Net="*res://addons/netkit/net.gd"
+
+[debug]
+
+gdscript/warnings/untyped_declaration=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/netkit/plugin.cfg")
+
+[netkit]
+
+tick_rate=30
+interpolation_delay_ticks=3
+world_bound=300.0
+snapshot_byte_cap=1200
+
+[physics]
+
+common/physics_interpolation=true
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
