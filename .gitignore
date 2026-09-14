@@ -4,3 +4,9 @@
 export/
 *.log
 test/out/
+# third-party GDExtension binaries: tools/fetch_extensions.sh
+addons/webrtc_native/
+addons/twovoip/
+addons/godotsteam/
+infra/signaling/node_modules/
+infra/signaling/.wrangler/

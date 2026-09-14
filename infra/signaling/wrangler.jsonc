@@ -1,0 +1,13 @@
+{
+  // netkit signaling: one Durable Object per room; relays WebRTC offers, answers and ICE candidates,
+  // mints short-lived TURN credentials. Never sees game traffic. Deploy: npx wrangler deploy
+  "name": "netkit-signaling",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": true }
+  // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only.
+}
