@@ -1,0 +1,171 @@
+class_name NetWebRTCTransport
+extends NetTransport
+## WebRTC in star topology: guests connect to the host only; SceneMultiplayer relays through the host.
+## Signaling and ICE servers come from the netkit Worker (infra/signaling). Desktop builds need the
+## official webrtc-native GDExtension; web builds use the browser's WebRTC.
+
+const DEFAULT_SIGNAL_URL := "ws://127.0.0.1:8787"
+## Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable, voice unreliable.
+const CHANNELS_CONFIG: Array = [
+	MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
+	MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+	MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
+]
+
+var signal_url := DEFAULT_SIGNAL_URL
+var room_code := ""
+var local_peer_id := 0
+var signaling := NetSignalingClient.new()
+
+var _rtc: WebRTCMultiplayerPeer
+var _conns := {}          # remote peer id -> WebRTCPeerConnection
+var _remote_set := {}     # remote peer id -> bool (remote description applied)
+var _pending_ice := {}    # remote peer id -> Array of [mid, index, sdp]
+var _ice_servers: Array = []
+var _is_host := false
+var _opts := {}
+
+static func is_available() -> bool:
+	return OS.has_feature("web") or ClassDB.class_exists("WebRTCLibPeerConnection")
+
+func kind() -> String:
+	return "webrtc"
+
+func describe() -> String:
+	return "webrtc room %s" % room_code if room_code != "" else "webrtc (signaling...)"
+
+func supports_invites() -> bool:
+	return false
+
+func host(opts: Dictionary = {}) -> Error:
+	_opts = opts
+	_is_host = true
+	signal_url = String(opts.get("signal_url", DEFAULT_SIGNAL_URL))
+	_connect_signals()
+	return signaling.connect_create(signal_url)
+
+func join(opts: Dictionary = {}) -> Error:
+	_opts = opts
+	_is_host = false
+	signal_url = String(opts.get("signal_url", DEFAULT_SIGNAL_URL))
+	room_code = String(opts.get("code", "")).strip_edges().to_upper()
+	if room_code.length() != 6:
+		return ERR_INVALID_PARAMETER
+	_connect_signals()
+	return signaling.connect_join(signal_url, room_code)
+
+func poll() -> void:
+	signaling.poll()
+
+func leave() -> void:
+	signaling.close()
+	for c in _conns.values():
+		c.close()
+	_conns.clear()
+	_remote_set.clear()
+	_pending_ice.clear()
+	super.leave()
+
+func _connect_signals() -> void:
+	signaling.created.connect(_on_created)
+	signaling.joined.connect(_on_joined)
+	signaling.peer_joined.connect(_on_peer_joined)
+	signaling.peer_left.connect(_on_peer_left)
+	signaling.offer_received.connect(_on_offer)
+	signaling.answer_received.connect(_on_answer)
+	signaling.ice_received.connect(_on_ice)
+	signaling.kicked.connect(func(): _fail("kicked"))
+	signaling.closed.connect(func(reason: String): _fail(reason if reason != "" else "room_closed"))
+	signaling.disconnected.connect(_on_signaling_disconnected)
+
+func _fail(reason: String) -> void:
+	failed.emit(reason)
+	if peer:
+		peer.close()
+
+func _on_signaling_disconnected(code: int) -> void:
+	# Losing signaling before the data channels exist means the join failed. Afterwards the game
+	# traffic is peer-to-peer and does not need it, so we stay quiet.
+	if peer == null:
+		failed.emit("signaling_closed_%d" % code)
+
+func _on_created(code: String, id: int, ice: Array, _peers: Array) -> void:
+	room_code = code
+	local_peer_id = id
+	_ice_servers = ice
+	_rtc = WebRTCMultiplayerPeer.new()
+	_rtc.create_server(CHANNELS_CONFIG)
+	peer = _wrap_with_lag_sim(_rtc, _opts)
+	room_created.emit(code)
+	peer_ready.emit()
+
+func _on_joined(code: String, id: int, ice: Array, _peers: Array) -> void:
+	room_code = code
+	local_peer_id = id
+	_ice_servers = ice
+	_rtc = WebRTCMultiplayerPeer.new()
+	_rtc.create_client(id, CHANNELS_CONFIG)
+	peer = _wrap_with_lag_sim(_rtc, _opts)
+	peer_ready.emit()
+
+func _new_connection(remote: int) -> WebRTCPeerConnection:
+	var c := WebRTCPeerConnection.new()
+	var err := c.initialize({"iceServers": _ice_servers})
+	if err != OK:
+		push_error("netkit: WebRTCPeerConnection.initialize failed (%d); is the webrtc-native extension installed?" % err)
+		return null
+	c.session_description_created.connect(func(type: String, sdp: String):
+		c.set_local_description(type, sdp)
+		signaling.send({"t": type, "to": remote, "sdp": sdp}))
+	c.ice_candidate_created.connect(func(mid: String, index: int, sdp: String):
+		signaling.send({"t": "ice", "to": remote, "mid": mid, "index": index, "sdp": sdp}))
+	_conns[remote] = c
+	_remote_set[remote] = false
+	_pending_ice[remote] = []
+	return c
+
+func _apply_remote(remote: int, type: String, sdp: String) -> void:
+	var c: WebRTCPeerConnection = _conns.get(remote)
+	if c == null:
+		return
+	c.set_remote_description(type, sdp)
+	_remote_set[remote] = true
+	for cand in _pending_ice.get(remote, []):
+		c.add_ice_candidate(cand[0], cand[1], cand[2])
+	_pending_ice[remote] = []
+
+func _on_peer_joined(id: int) -> void:
+	if not _is_host or _rtc == null:
+		return
+	var c := _new_connection(id)
+	if c == null:
+		return
+	_rtc.add_peer(c, id)
+	c.create_offer()
+
+func _on_offer(from: int, sdp: String) -> void:
+	if _is_host or from != 1 or _rtc == null:
+		return
+	var c := _new_connection(1)
+	if c == null:
+		return
+	_rtc.add_peer(c, 1)
+	_apply_remote(1, "offer", sdp)   # the answer is created and sent from session_description_created
+
+func _on_answer(from: int, sdp: String) -> void:
+	_apply_remote(from, "answer", sdp)
+
+func _on_ice(from: int, mid: String, index: int, sdp: String) -> void:
+	if not _conns.has(from):
+		return
+	if _remote_set.get(from, false):
+		(_conns[from] as WebRTCPeerConnection).add_ice_candidate(mid, index, sdp)
+	else:
+		_pending_ice[from].append([mid, index, sdp])
+
+func _on_peer_left(id: int) -> void:
+	if _is_host and _rtc and _rtc.has_peer(id):
+		_rtc.remove_peer(id)
+	_conns.erase(id)
+	_remote_set.erase(id)
+	_pending_ice.erase(id)

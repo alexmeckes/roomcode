@@ -13,7 +13,7 @@ func _process(delta: float) -> void:
 	if not s.active:
 		lines.append("netkit: offline")
 	else:
-		lines.append("netkit %s  id=%d  peers=%d  tick=%d" % ["HOST" if s.is_host else "CLIENT", s.local_id, s.peers.size(), s.time.tick])
+		lines.append("netkit %s  id=%d  peers=%d  tick=%d   %s" % ["HOST" if s.is_host else "CLIENT", s.local_id, s.peers.size(), s.time.tick, s.transport.describe() if s.transport else ""])
 		lines.append("rtt %.0f ms   in %.1f kB/s %.0f pps   out %.1f kB/s %.0f pps" % [s.time.rtt_ms, s.stats["in_bps"] / 1000.0, s.stats["in_pps"], s.stats["out_bps"] / 1000.0, s.stats["out_pps"]])
 		if s.transport and s.transport.lag_sim and s.transport.lag_sim.enabled:
 			var l := s.transport.lag_sim

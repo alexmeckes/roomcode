@@ -1,6 +1,7 @@
 extends Node
 ## Sample entry point and dev harness.
-## Args after "--": --host | --join[=address] [--port=N] [--lag=ms] [--jitter=ms] [--loss=0.05]
+## Args after "--": --host | --join[=address] [--transport=enet|webrtc] [--port=N] [--signal=ws://host:port]
+##                 [--code=ROOM] [--code-file=path] [--lag=ms] [--jitter=ms] [--loss=0.05]
 ##                 [--name=str] [--bot=observer|grab_throw] [--log=path] [--exit-after=sec]
 ## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
 
@@ -41,9 +42,27 @@ func _parse_args() -> void:
 			var kv := a.substr(2).split("=", true, 1)
 			opts[kv[0]] = kv[1] if kv.size() > 1 else true
 
+func _make_transport() -> NetTransport:
+	if String(opts.get("transport", "enet")) == "webrtc":
+		if not NetWebRTCTransport.is_available():
+			push_error("WebRTC transport unavailable: install the webrtc-native extension (tools/fetch_extensions.sh webrtc)")
+		var t := NetWebRTCTransport.new()
+		t.room_created.connect(func(code: String):
+			print("room code: " + code)
+			var cf := String(opts.get("code-file", ""))
+			if cf != "":
+				var f := FileAccess.open(cf, FileAccess.WRITE)
+				if f:
+					f.store_string(code)
+					f.close())
+		return t
+	return NetENetTransport.new()
+
 func _lag_opts() -> Dictionary:
 	return {
 		"port": int(opts.get("port", NetENetTransport.DEFAULT_PORT)),
+		"signal_url": String(opts.get("signal", NetWebRTCTransport.DEFAULT_SIGNAL_URL)),
+		"code": String(opts.get("code", "")),
 		"latency_ms": float(opts.get("lag", 0.0)),
 		"jitter_ms": float(opts.get("jitter", 0.0)),
 		"loss": float(opts.get("loss", 0.0)),
@@ -52,7 +71,7 @@ func _lag_opts() -> Dictionary:
 
 func _host() -> void:
 	Net.player_name = String(opts.get("name", "host"))
-	var err := Net.host(NetENetTransport.new(), _lag_opts())
+	var err := Net.host(_make_transport(), _lag_opts())
 	if err != OK:
 		push_error("host failed: %d" % err)
 
@@ -61,7 +80,9 @@ func _join() -> void:
 	var o := _lag_opts()
 	var j = opts.get("join", true)
 	o["address"] = String(j) if j is String else "127.0.0.1"
-	var err := Net.join(NetENetTransport.new(), o)
+	if o["code"] == "" and j is String and String(j).length() == 6 and not String(j).contains("."):
+		o["code"] = String(j)  # --join=ROOMCODE
+	var err := Net.join(_make_transport(), o)
 	if err != OK:
 		push_error("join failed: %d" % err)
 
@@ -86,20 +107,30 @@ func _show_menu() -> void:
 	box.custom_minimum_size = Vector2(320, 0)
 	menu.add_child(box)
 	var title := Label.new(); title.text = "netkit sample"; box.add_child(title)
-	var addr := LineEdit.new(); addr.placeholder_text = "address (127.0.0.1)"; box.add_child(addr)
+	var transport := OptionButton.new()
+	transport.add_item("ENet (LAN / localhost)"); transport.add_item("WebRTC (room code via signaling)")
+	transport.selected = 1 if String(opts.get("transport", "enet")) == "webrtc" else 0
+	box.add_child(transport)
+	var sig := LineEdit.new(); sig.placeholder_text = "signaling url (ws://127.0.0.1:8787)"; box.add_child(sig)
+	var addr := LineEdit.new(); addr.placeholder_text = "address (127.0.0.1) or room code"; box.add_child(addr)
 	var lag := LineEdit.new(); lag.placeholder_text = "simulated one-way lag ms (0)"; box.add_child(lag)
 	var loss := LineEdit.new(); loss.placeholder_text = "simulated loss 0..1 (0)"; box.add_child(loss)
 	var hostb := Button.new(); hostb.text = "Host"; box.add_child(hostb)
 	var joinb := Button.new(); joinb.text = "Join"; box.add_child(joinb)
-	hostb.pressed.connect(func():
+	var apply := func():
 		opts["lag"] = lag.text if lag.text != "" else "0"
 		opts["loss"] = loss.text if loss.text != "" else "0"
+		opts["transport"] = "webrtc" if transport.selected == 1 else "enet"
+		if sig.text != "":
+			opts["signal"] = sig.text
+	hostb.pressed.connect(func():
+		apply.call()
 		menu.visible = false
 		_host())
 	joinb.pressed.connect(func():
-		opts["lag"] = lag.text if lag.text != "" else "0"
-		opts["loss"] = loss.text if loss.text != "" else "0"
+		apply.call()
 		opts["join"] = addr.text if addr.text != "" else "127.0.0.1"
+		opts["code"] = addr.text if transport.selected == 1 else ""
 		menu.visible = false
 		_join())
 	$HUD.add_child(menu)

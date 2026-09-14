@@ -11,6 +11,13 @@ jobs:
         run: |
           curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Signaling Worker test
+        run: cd infra/signaling && npm ci && node test/signaling.test.mjs
+      - name: Fetch webrtc-native extension
+        run: tools/fetch_extensions.sh webrtc
       - name: Import (builds the class cache)
         run: timeout 180 godot --headless --path . --editor --quit || true
       - name: Unit tests
@@ -21,6 +28,8 @@ jobs:
         run: LAG=200 LOSS=0.10 JITTER=30 GODOT=godot timeout 120 test/integration/scenario_grab_throw.sh
       - name: Scenario contest (late join, denied grab, holder crash)
         run: GODOT=godot timeout 120 test/integration/scenario_contest.sh
+      - name: Scenario WebRTC (local Worker, localhost ICE)
+        run: GODOT=godot timeout 180 test/integration/scenario_webrtc.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

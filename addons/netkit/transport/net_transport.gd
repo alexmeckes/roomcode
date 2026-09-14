@@ -4,8 +4,16 @@ extends RefCounted
 ## Steam (GodotSteam), WebRTC (Cloudflare signaling). The session listens to the MultiplayerAPI
 ## for connection events; the transport only knows how to build and tear down the peer.
 
+signal peer_ready()               ## the MultiplayerPeer exists (async transports emit this later)
+signal room_created(code: String) ## host side of code-based transports
+signal failed(reason: String)     ## the transport gave up (kicked, room closed, signaling lost)
+
 var peer: MultiplayerPeer
 var lag_sim: NetLagSimPeer  ## non-null when this transport is wrapped for simulation
+
+## Called every frame by the session, even before the session is active.
+func poll() -> void:
+	pass
 
 func kind() -> String:
 	return "abstract"

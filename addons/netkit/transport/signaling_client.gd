@@ -1,0 +1,75 @@
+class_name NetSignalingClient
+extends RefCounted
+## WebSocket client for the netkit signaling Worker (infra/signaling). Messages are JSON.
+
+signal created(code: String, peer_id: int, ice: Array, peers: Array)
+signal joined(code: String, peer_id: int, ice: Array, peers: Array)
+signal peer_joined(id: int)
+signal peer_left(id: int)
+signal offer_received(from: int, sdp: String)
+signal answer_received(from: int, sdp: String)
+signal ice_received(from: int, mid: String, index: int, sdp: String)
+signal kicked()
+signal closed(reason: String)
+signal disconnected(code: int)
+
+var _ws := WebSocketPeer.new()
+var _done := false
+var _ever_open := false
+
+func connect_create(url: String) -> Error:
+	return _ws.connect_to_url(url.trim_suffix("/") + "/create")
+
+func connect_join(url: String, code: String) -> Error:
+	return _ws.connect_to_url(url.trim_suffix("/") + "/join/" + code.strip_edges().to_upper())
+
+func is_open() -> bool:
+	return _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+func send(d: Dictionary) -> void:
+	if is_open():
+		_ws.send_text(JSON.stringify(d))
+
+func close() -> void:
+	var st := _ws.get_ready_state()
+	if st == WebSocketPeer.STATE_OPEN or st == WebSocketPeer.STATE_CONNECTING:
+		_ws.close()
+
+func poll() -> void:
+	if _done:
+		return
+	_ws.poll()
+	var st := _ws.get_ready_state()
+	if st == WebSocketPeer.STATE_OPEN:
+		_ever_open = true
+		while _ws.get_available_packet_count() > 0:
+			var pkt := _ws.get_packet()
+			if not _ws.was_string_packet():
+				continue
+			var d = JSON.parse_string(pkt.get_string_from_utf8())
+			if d is Dictionary:
+				_handle(d)
+	elif st == WebSocketPeer.STATE_CLOSED:
+		_done = true
+		disconnected.emit(_ws.get_close_code())
+
+func _handle(d: Dictionary) -> void:
+	match String(d.get("t", "")):
+		"created":
+			created.emit(String(d["code"]), int(d["peer"]), d.get("ice", []), d.get("peers", []))
+		"joined":
+			joined.emit(String(d["code"]), int(d["peer"]), d.get("ice", []), d.get("peers", []))
+		"peer_joined":
+			peer_joined.emit(int(d["peer"]))
+		"peer_left":
+			peer_left.emit(int(d["peer"]))
+		"offer":
+			offer_received.emit(int(d["from"]), String(d["sdp"]))
+		"answer":
+			answer_received.emit(int(d["from"]), String(d["sdp"]))
+		"ice":
+			ice_received.emit(int(d["from"]), String(d.get("mid", "")), int(d.get("index", 0)), String(d["sdp"]))
+		"kicked":
+			kicked.emit()
+		"closed":
+			closed.emit(String(d.get("reason", "")))

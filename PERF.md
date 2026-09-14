@@ -33,6 +33,8 @@ one or two players. Numbers are from `test/integration/compare_logs.py`.
 Bandwidth with 2 players and 24 props (23 at rest): host upload ~1.3–1.4 kB/s, client upload
 ~0.8 kB/s, client download ~1.6 kB/s. Props at rest cost zero.
 
+| grab, carry, throw over WebRTC (local Worker, STUN, localhost ICE) | 100 ms / 5% / 15 ms | 4 mm | 5 cm | pass |
+
 ## ENet finding (2026-09-14)
 
 Godot's `ENetMultiplayerPeer.create_server(port, max_clients, max_channels)` passes `max_channels`

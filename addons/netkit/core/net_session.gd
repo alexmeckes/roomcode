@@ -49,6 +49,7 @@ static func find_for(node: Node) -> NetSession:
 	return auto as NetSession
 
 var _tree_bound := false
+var _peer_bound := false
 
 func _init() -> void:
 	# Created here, not in _ready, because children (entities) are readied before their parents.
@@ -75,6 +76,8 @@ func _enter_tree() -> void:
 	_mp.peer_packet.connect(_on_peer_packet)
 
 func _process(delta: float) -> void:
+	if transport:
+		transport.poll()
 	if not active:
 		return
 	_acc["t"] += delta
@@ -101,7 +104,7 @@ func host(t: NetTransport, opts: Dictionary = {}) -> Error:
 	if err != OK:
 		return err
 	transport = t
-	_mp.multiplayer_peer = t.peer
+	_bind_transport()
 	is_host = true
 	local_id = 1
 	active = true
@@ -116,17 +119,32 @@ func join(t: NetTransport, opts: Dictionary = {}) -> Error:
 	if err != OK:
 		return err
 	transport = t
-	_mp.multiplayer_peer = t.peer
+	_bind_transport()
 	is_host = false
 	local_id = 0
 	active = true
 	time.is_authority = false
 	return OK
 
+## Async transports (WebRTC) produce their peer after signaling; bind when it exists.
+func _bind_transport() -> void:
+	transport.failed.connect(func(reason: String): leave(reason))
+	if transport.peer:
+		_bind_peer()
+	else:
+		transport.peer_ready.connect(_bind_peer, CONNECT_ONE_SHOT)
+
+func _bind_peer() -> void:
+	if transport == null or transport.peer == null:
+		return
+	_mp.multiplayer_peer = transport.peer
+	_peer_bound = true
+
 func leave(reason: String = "left") -> void:
 	if not active:
 		return
 	active = false
+	_peer_bound = false
 	if transport:
 		transport.leave()
 	_mp.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -190,7 +208,7 @@ func _on_server_disconnected() -> void:
 # ---------------------------------------------------------------- raw channel
 
 func send(bytes: PackedByteArray, to: int, channel: int, reliable: bool) -> void:
-	if not active or _mp.multiplayer_peer == null:
+	if not active or not _peer_bound:
 		return
 	var mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	_mp.send_bytes(bytes, to, mode, channel)

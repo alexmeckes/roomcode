@@ -69,3 +69,11 @@ peers get a 2–4 s timeout and a throttle configuration that can only go up. Pi
 reliable so acknowledgements keep flowing. The lag simulator wraps the peer as a
 `MultiplayerPeerExtension`, so Godot RPCs and raw packets are delayed, jittered and dropped alike;
 reliable packets are only delayed, matching ENet's guarantees.
+
+WebRTC (room codes): the host opens a WebSocket to the Worker's `/create`, receives a code and an
+ICE server list, and creates a `WebRTCMultiplayerPeer` server. A guest connects to `/join/<code>`,
+receives its peer id, creates the client peer, and waits for the host's offer. The host makes one
+`WebRTCPeerConnection` per guest and sends the offer; answers and trickle ICE go back through the
+Worker, buffered until the remote description is applied. Once data channels are open the game
+traffic is peer-to-peer and the WebSocket only matters for later joins, leaves and kicks. Extra
+channels come from `channels_config`, one transfer mode each, matching the channel table above.
