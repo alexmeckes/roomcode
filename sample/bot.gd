@@ -66,13 +66,6 @@ func _process(delta: float) -> void:
 		var p := _prop()
 		if p and p.rb:
 			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts()})
-
-func _state_counts() -> Array:
-	var c := [0, 0, 0, 0, 0]
-	for e in Net.registry.all():
-		if e is NetProp and e.state >= 0 and e.state < 5:
-			c[e.state] += 1
-	return c
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -242,3 +235,9 @@ func _write(d: Dictionary) -> void:
 		_log.flush()
 	else:
 		print("bot: " + line)
+func _state_counts() -> Array:
+	var c := [0, 0, 0, 0, 0]
+	for e in Net.registry.all():
+		if e is NetProp and e.state >= 0 and e.state < 5:
+			c[e.state] += 1
+	return c

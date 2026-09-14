@@ -37,11 +37,17 @@ func _spawn_props() -> void:
 	for c in get_children():
 		if c.name.begins_with("Prop"):
 			c.free()
-	var cols := 6 if prop_count <= 48 else 15
+	# Small counts: a 6-wide grid at 1.2 m spacing. Large counts: 20 wide at 1.0 m, which keeps 200
+	# boxes inside the 30 m room (x -9.5..9.5, z 2..11). Anything outside the floor would fall forever
+	# and stream forever; a real game wants a kill plane for that.
+	var cols := 6 if prop_count <= 48 else 20
+	var spacing := 1.2 if prop_count <= 48 else 1.0
+	var x0 := -3.0 if prop_count <= 48 else -9.5
+	var z0 := 4.0 if prop_count <= 48 else 2.0
 	for i in prop_count:
 		var p := prop_scene.instantiate()
 		p.name = "Prop%03d" % i
-		p.position = Vector3(-3.0 - (cols - 6) * 0.6 + (i % cols) * 1.2, 0.5, 4.0 + (i / cols) * 1.2)
+		p.position = Vector3(x0 + (i % cols) * spacing, 0.5, z0 + (i / cols) * spacing)
 		add_child(p)
 
 func set_prop_count(n: int) -> void:

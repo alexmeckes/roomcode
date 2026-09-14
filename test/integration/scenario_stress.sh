@@ -19,8 +19,9 @@ out = [r["out_bps"] for r in walk]; ent = [r["snap"][0] for r in walk]; dfr = [r
 print(f"host upload during walk: mean {sum(out)/len(out)/1000:.1f} kB/s, peak {max(out)/1000:.1f} kB/s ({max(out)*8/1e6:.2f} Mbps); entries/tick mean {sum(ent)/len(ent):.0f} max {max(ent)}; deferred/tick mean {sum(dfr)/len(dfr):.1f} max {max(dfr)}; packets/tick max {max(pk)}")
 cin = [r["in_bps"] for r in c if 4.0 <= r["t"] <= 18.0]
 print(f"client download mean {sum(cin)/len(cin)/1000:.1f} kB/s; client rtt {c[-1].get('rtt')} ms")
-moved = sum(1 for r in [h[-1]] )  # placeholder
-ok = max(out)*8/1e6 < 1.3
-print("PASS" if ok else "FAIL: host upload peak over 1.3 Mbps")
+sim_end = h[-1]["states"][1]; sim_peak = max(r["states"][1] for r in h)
+print(f"props simulating: peak {sim_peak}, at end {sim_end} (rest {h[-1]['states'][0]})")
+ok = max(out)*8/1e6 < 1.3 and sim_peak >= 10 and sim_end <= 5
+print("PASS" if ok else "FAIL: " + ("host upload peak over 1.3 Mbps; " if max(out)*8/1e6 >= 1.3 else "") + ("walkers pushed fewer than 10 props; " if sim_peak < 10 else "") + ("props never settled; " if sim_end > 5 else ""))
 sys.exit(0 if ok else 1)
 PY
