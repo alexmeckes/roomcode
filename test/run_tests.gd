@@ -2,7 +2,17 @@ extends SceneTree
 ## Headless test runner: godot --headless --path . -s test/run_tests.gd [filter]
 ## Discovers res://test/unit/test_*.gd, instantiates each, runs every test_* method.
 
-func _initialize() -> void:
+var _ran := false
+
+## Tests run on the first frame, not in _initialize, so the tree is active (audio players, nodes).
+func _process(_delta: float) -> bool:
+	if _ran:
+		return true
+	_ran = true
+	_run_all()
+	return true
+
+func _run_all() -> void:
 	var filter := ""
 	for a in OS.get_cmdline_user_args():
 		filter = a

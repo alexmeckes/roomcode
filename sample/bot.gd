@@ -6,11 +6,15 @@ var mode := "observer"
 var log_path := ""
 var exit_after := 0.0
 var target_id := 1
+var voice_sine := false
+var _sine_phase := 0.0
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--target="):
 			target_id = int(a.substr(9))
+		if a == "--voice-sine":
+			voice_sine = true
 var _t := 0.0
 var _phase := "wait"
 var _phase_t := 0.0
@@ -47,9 +51,35 @@ func _prop() -> NetProp:
 			p = Net.registry.get_entity(best) as NetProp
 	return p
 
+func _voice() -> NetVoice:
+	return get_parent().get_node_or_null("Voice") as NetVoice
+
+## Synthetic speech: feed a 440 Hz tone as microphone input for 5 s starting at t=3.
+func _feed_voice(delta: float) -> void:
+	var v := _voice()
+	if v == null or not v.available or not Net.active or Net.local_id == 0:
+		return
+	if _t < 3.0 or _t > 8.0:
+		return
+	v.synthetic_talk = true
+	var n := v._enc.get_required_input_chunk_size()
+	var mix := float(AudioServer.get_input_mix_rate())
+	if mix <= 0.0:
+		mix = 48000.0
+	# One 20 ms chunk per frame is plenty at 60+ fps; at low fps we fall behind, which is fine.
+	var chunk := PackedVector2Array()
+	chunk.resize(n)
+	for i in n:
+		var sample := sin(_sine_phase) * 0.4
+		_sine_phase += TAU * 440.0 / mix
+		chunk[i] = Vector2(sample, sample)
+	v.feed_frames(chunk, false)
+
 func _process(delta: float) -> void:
 	_t += delta
 	_log_t += delta
+	if voice_sine:
+		_feed_voice(delta)
 	if exit_after > 0.0 and _t >= exit_after:
 		if Net.transport and Net.transport.lag_sim:
 			print("lagsim type_stats: " + JSON.stringify(Net.transport.lag_sim.type_stats))
@@ -75,7 +105,7 @@ func _process(delta: float) -> void:
 		_log_t = 0.0
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0)})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats()})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -295,3 +325,11 @@ func _state_counts() -> Array:
 		if e is NetProp and e.state >= 0 and e.state < 5:
 			c[e.state] += 1
 	return c
+func _voice_stats() -> Array:
+	var v := _voice()
+	if v == null or not v.available:
+		return []
+	var q := 0
+	for peer in v._outputs:
+		q = maxi(q, v.queue_frames(peer))
+	return [v.stats["tx"], v.stats["rx"], v.stats["relayed"], v.talkers().size(), q]

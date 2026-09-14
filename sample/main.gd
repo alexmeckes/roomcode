@@ -24,7 +24,10 @@ func _ready() -> void:
 	Net.level_ready.connect(_on_level_ready)
 	Net.session_ended.connect(_on_session_ended)
 	_change_level_t = float(opts.get("change-level-at", -1.0))
+	if opts.has("ptt"):
+		$Voice.mode = NetVoice.Mode.PUSH_TO_TALK
 	Net.debug_ping = opts.has("debug-ping")
+	Net.debug_dispatch = opts.has("debug-dispatch")
 	if opts.has("debug-ping"):
 		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
 	if opts.has("bot"):
@@ -206,6 +209,7 @@ func _setup_input() -> void:
 	_action("nk_forward", KEY_W); _action("nk_back", KEY_S)
 	_action("nk_left", KEY_A); _action("nk_right", KEY_D)
 	_action("nk_jump", KEY_SPACE); _action("nk_sprint", KEY_SHIFT); _action("nk_grab", KEY_E)
+	_action("nk_talk", KEY_V); _action("nk_radio", KEY_R)
 	if not InputMap.has_action("nk_throw"):
 		InputMap.add_action("nk_throw")
 		var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_LEFT

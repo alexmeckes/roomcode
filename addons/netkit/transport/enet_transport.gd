@@ -61,8 +61,12 @@ func peer_stats(id: int) -> Dictionary:
 
 func on_peer_connected(id: int) -> void:
 	var e := _enet()
-	if e:
-		_tune(e.get_peer(id))
+	if e == null:
+		return
+	# Clients hear about other clients through the host's relay; they hold no ENet peer for them.
+	if e.get_unique_id() != 1 and id != 1:
+		return
+	_tune(e.get_peer(id))
 
 func on_connected() -> void:
 	var e := _enet()

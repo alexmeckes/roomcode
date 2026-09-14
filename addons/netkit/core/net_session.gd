@@ -48,6 +48,7 @@ var _r := NetPacketReader.new()
 var _dynamic := {}    # id -> {"scene": int, "owner": int, "args": PackedByteArray}
 var _ping_timer := 0.0
 var debug_ping := false
+var debug_dispatch := false
 var _acc := {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
 
 static func find_for(node: Node) -> NetSession:
@@ -255,6 +256,8 @@ func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
 			e.handle_event(type, from, r)
 		return
 	var cb: Callable = _handlers.get(type, Callable())
+	if debug_dispatch and type == NetSchema.Packet.VOICE:
+		print("netkit dispatch VOICE from=%d size=%d handler=%s" % [from, packet.size(), str(cb.is_valid())])
 	if cb.is_valid():
 		cb.call(from, r)
 
@@ -300,7 +303,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	peers[from]["joined"] = false
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.WELCOME)
-	_w.put_u16(from)
+	_w.put_u32(from)
 	_w.put_u32(time.tick)
 	_w.put_u8(current_level if levels.size() > 0 else NO_LEVEL)
 	_w.put_u16(level_generation)
@@ -310,7 +313,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 func _on_welcome(from: int, r: NetPacketReader) -> void:
 	if from != 1 or is_host:
 		return
-	local_id = r.get_u16()
+	local_id = r.get_u32()
 	time.tick = r.get_u32()
 	var index := r.get_u8()
 	var generation := r.get_u16()
@@ -483,7 +486,7 @@ func _spawn_packet(id: int) -> PackedByteArray:
 	w.put_u8(NetSchema.Packet.SPAWN)
 	w.put_u16(id)
 	w.put_u8(d["scene"])
-	w.put_u16(d["owner"])
+	w.put_u32(d["owner"])
 	w.put_pos(d["pos"])
 	w.put_bytes(d["args"])
 	var e = registry.get_entity(id)
@@ -521,7 +524,7 @@ func _on_spawn(from: int, r: NetPacketReader) -> void:
 		return
 	var id := r.get_u16()
 	var scene_index := r.get_u8()
-	var owner := r.get_u16()
+	var owner := r.get_u32()
 	var pos := r.get_pos()
 	var args := r.get_bytes()
 	if registry.has(id):

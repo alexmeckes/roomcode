@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 3   # 3: prop snapshot entries carry a subtype byte; co-hold events
+const PROTOCOL_VERSION := 4   # 4: peer ids are u32 on the wire (Godot peer ids are random 31-bit)
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic

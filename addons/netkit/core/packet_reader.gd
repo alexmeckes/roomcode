@@ -46,6 +46,11 @@ func get_bytes() -> PackedByteArray:
 	var r := _buf.get_data(n)
 	return r[1]
 
+## Raw bytes with no length prefix.
+func get_bytes_raw(n: int) -> PackedByteArray:
+	var r := _buf.get_data(n)
+	return r[1]
+
 func get_pos() -> Vector3:
 	return Vector3(_buf.get_16(), _buf.get_16(), _buf.get_16()) / NetSchema.POS_SCALE
 

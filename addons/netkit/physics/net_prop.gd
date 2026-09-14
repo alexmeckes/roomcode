@@ -143,7 +143,7 @@ func _pose_payload() -> PackedByteArray:
 func _grab_payload() -> PackedByteArray:
 	var w := NetPacketWriter.new()
 	w.put_u32(session.time.tick)
-	w.put_u16(holder)
+	w.put_u32(holder)
 	w.put_u16(ownership_seq)
 	return w.bytes()
 
@@ -152,7 +152,7 @@ func _cohold_payload() -> PackedByteArray:
 	w.put_u32(session.time.tick)
 	w.put_u8(holders.size())
 	for h in holders:
-		w.put_u16(h)
+		w.put_u32(h)
 	return w.bytes()
 
 func _state_payload_from(st: Array) -> PackedByteArray:
@@ -313,8 +313,8 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 		NetSchema.Packet.GRAB:
 			if not session.is_host:
 				return
+			r.get_u32()  # holder as seen by the client (itself)
 			var seq := r.get_u16()
-			r.get_u16()
 			if heavy:
 				if state == NetSchema.PropState.RELEASED and not _latest_state.is_empty():
 					_host_take_over(_latest_state, authority_peer)
@@ -340,7 +340,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 		NetSchema.Packet.GRAB_ACK:
 			if session.is_host:
 				return
-			var h := r.get_u16()
+			var h := r.get_u32()
 			var seq := r.get_u16()
 			if h == session.local_id:
 				ownership_seq = maxi(ownership_seq, seq)
@@ -410,7 +410,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			var n := r.get_u8()
 			holders.clear()
 			for i in n:
-				holders.append(r.get_u16())
+				holders.append(r.get_u32())
 			if holders.is_empty():
 				if state == NetSchema.PropState.CO_HELD:
 					state = NetSchema.PropState.SIMULATING
