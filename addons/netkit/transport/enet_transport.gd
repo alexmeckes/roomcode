@@ -20,18 +20,64 @@ const TIMEOUT_MAX_MS := 4000
 func _enet() -> ENetMultiplayerPeer:
 	return (lag_sim.inner if lag_sim else peer) as ENetMultiplayerPeer
 
-func on_peer_connected(id: int) -> void:
+## ENet's packet throttle drops unreliable packets whenever it sees RTT variance, which a busy
+## process produces even on localhost (measured: ~9% of snapshots lost with no simulated loss).
+## Our snapshots already tolerate loss by design; the throttle only adds noise. Deceleration 0 keeps
+## the throttle at full, so nothing is dropped below the transport.
+func _tune(pp: ENetPacketPeer) -> void:
+	if pp == null:
+		return
+	pp.set_timeout(TIMEOUT_LIMIT, TIMEOUT_MIN_MS, TIMEOUT_MAX_MS)
+	# ENet 1.3.18 seeds its RTT baseline from the very first acknowledgement (often ~1 ms on localhost),
+	# then treats every realistic RTT as congestion until the next epoch refreshes the baseline. That
+	# collapsed the throttle to 1/32 in a third of runs and dropped most unreliable packets for seconds.
+	# We cannot configure before the handshake (it breaks the connection), so: a 1 s epoch bounds the
+	# damage, acceleration 32 restores full throttle on the first favourable ack, deceleration 0 means
+	# it never steps down after this point. Snapshots tolerate loss by design; the throttle only adds noise.
+	pp.throttle_configure(1000, 32, 0)
+
+## ENet's view of a connection, for diagnostics.
+func peer_stats(id: int) -> Dictionary:
 	var e := _enet()
 	if e == null:
-		return
+		return {}
 	var pp := e.get_peer(id)
-	if pp:
-		pp.set_timeout(TIMEOUT_LIMIT, TIMEOUT_MIN_MS, TIMEOUT_MAX_MS)
+	if pp == null:
+		return {}
+	return {
+		"throttle": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE),
+		"throttle_limit": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_LIMIT),
+		"accel": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_ACCELERATION),
+		"decel": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION),
+		"interval": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_INTERVAL),
+		"rtt": pp.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME),
+		"rtt_var": pp.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME_VARIANCE),
+		"loss": pp.get_statistic(ENetPacketPeer.PEER_PACKET_LOSS),
+		"last_rtt": pp.get_statistic(ENetPacketPeer.PEER_LAST_ROUND_TRIP_TIME),
+		"last_var": pp.get_statistic(ENetPacketPeer.PEER_LAST_ROUND_TRIP_TIME_VARIANCE),
+		"epoch": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_EPOCH),
+		"counter": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_COUNTER),
+	}
+
+func on_peer_connected(id: int) -> void:
+	var e := _enet()
+	if e:
+		_tune(e.get_peer(id))
+
+func on_connected() -> void:
+	var e := _enet()
+	if e:
+		_tune(e.get_peer(1))
 
 func host(opts: Dictionary = {}) -> Error:
 	port = int(opts.get("port", DEFAULT_PORT))
 	var p := ENetMultiplayerPeer.new()
-	var err := p.create_server(port, int(opts.get("max_peers", 16)), NetSchema.CHANNEL_COUNT)
+	# Godot bug (verified in 4.6.2 source, behaviour reproduced on 4.7): create_server passes its
+	# max_channels argument into ENet's incoming-bandwidth slot. Asking for 4 channels made the host
+	# advertise a 6 byte/s inbound limit, and ENet's bandwidth throttle then clamped every client's
+	# send throttle to 1/32 for seconds at a time. Pass 0: unlimited bandwidth, and ENet's default
+	# channel limit (255) still lets clients negotiate the CHANNEL_COUNT they ask for in create_client.
+	var err := p.create_server(port, int(opts.get("max_peers", 16)), 0)
 	if err != OK:
 		return err
 	peer = _wrap_with_lag_sim(p, opts)
@@ -44,5 +90,7 @@ func join(opts: Dictionary = {}) -> Error:
 	var err := p.create_client(address, port, NetSchema.CHANNEL_COUNT)
 	if err != OK:
 		return err
+	# Do not touch the peer before the handshake completes: a throttle_configure sent while
+	# connecting makes the server reject the connection. on_connected() tunes it.
 	peer = _wrap_with_lag_sim(p, opts)
 	return OK

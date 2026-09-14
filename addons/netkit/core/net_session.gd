@@ -35,6 +35,7 @@ var _w := NetPacketWriter.new()
 var _r := NetPacketReader.new()
 var _dynamic := {}    # id -> {"scene": int, "owner": int, "args": PackedByteArray}
 var _ping_timer := 0.0
+var debug_ping := false
 var _acc := {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
 
 static func find_for(node: Node) -> NetSession:
@@ -88,7 +89,10 @@ func _process(delta: float) -> void:
 		if _ping_timer >= PING_INTERVAL:
 			_ping_timer = 0.0
 			_w.clear(); _w.put_u8(NetSchema.Packet.PING); _w.put_u32(Time.get_ticks_msec())
-			send(_w.bytes(), 1, NetSchema.CH_SNAPSHOT, false)
+			# Reliable: retransmits are rare, and the acknowledgements keep ENet's throttle healthy.
+			send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
+			if debug_ping:
+				print("netkit ping sent t=%.2f fps=%d delta=%.3f" % [Time.get_ticks_msec() / 1000.0, Engine.get_frames_per_second(), delta])
 
 # ---------------------------------------------------------------- lifecycle
 
@@ -167,6 +171,10 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	local_id = _mp.get_unique_id()
+	if debug_ping:
+		print("netkit connected_to_server t=%.2f" % (Time.get_ticks_msec() / 1000.0))
+	if transport:
+		transport.on_connected()
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.HELLO)
 	_w.put_u16(NetSchema.PROTOCOL_VERSION)
@@ -274,11 +282,13 @@ func _on_ping(from: int, r: NetPacketReader) -> void:
 	if not is_host:
 		return
 	var client_ms := r.get_u32()
+	if debug_ping:
+		print("netkit ping recv from=%d t=%.2f" % [from, Time.get_ticks_msec() / 1000.0])
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.PONG)
 	_w.put_u32(client_ms)
 	_w.put_f32(time.tick_float())
-	send(_w.bytes(), from, NetSchema.CH_SNAPSHOT, false)
+	send(_w.bytes(), from, NetSchema.CH_EVENT, true)
 
 func _on_pong(from: int, r: NetPacketReader) -> void:
 	if from != 1 or is_host:
@@ -286,6 +296,8 @@ func _on_pong(from: int, r: NetPacketReader) -> void:
 	var sent_ms := r.get_u32()
 	var host_tick := r.get_f32()
 	var rtt := float(Time.get_ticks_msec() - sent_ms)
+	if debug_ping:
+		print("netkit pong recv t=%.2f rtt=%.0f" % [Time.get_ticks_msec() / 1000.0, rtt])
 	time.adopt(host_tick, rtt)
 	if peers.has(1):
 		peers[1]["rtt_ms"] = time.rtt_ms

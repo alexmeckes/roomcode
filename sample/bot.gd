@@ -11,6 +11,10 @@ var _phase := "wait"
 var _phase_t := 0.0
 var _log: FileAccess
 var _log_t := 0.0
+var _stat_t := 0.0
+var screenshot_path := ""      ## --screenshot=path.png ; taken at screenshot_at seconds (and _2 at +1.5 s)
+var screenshot_at := 0.0
+var _shots_taken := 0
 
 func _ready() -> void:
 	if log_path != "":
@@ -27,16 +31,31 @@ func _process(delta: float) -> void:
 	_t += delta
 	_log_t += delta
 	if exit_after > 0.0 and _t >= exit_after:
+		if Net.transport and Net.transport.lag_sim:
+			print("lagsim type_stats: " + JSON.stringify(Net.transport.lag_sim.type_stats))
+		if Net.transport is NetENetTransport:
+			for pid in ([1] if not Net.is_host else Net.peers.keys()):
+				if pid != Net.local_id:
+					print("enet peer %d stats: %s" % [pid, JSON.stringify((Net.transport as NetENetTransport).peer_stats(pid))])
 		_write({"event": "exit"})
 		if _log:
 			_log.close()
 		get_tree().quit()
 		return
+	if screenshot_path != "" and DisplayServer.get_name() != "headless":
+		if (_shots_taken == 0 and _t >= screenshot_at) or (_shots_taken == 1 and _t >= screenshot_at + 1.5):
+			_shots_taken += 1
+			_take_screenshot(screenshot_path if _shots_taken == 1 else screenshot_path.get_basename() + "_2." + screenshot_path.get_extension())
+	_stat_t += delta
+	if _stat_t >= (0.2 if _t < 4.0 else 2.0) and Net.debug_ping and Net.transport is NetENetTransport and Net.active and not Net.is_host:
+		_stat_t = 0.0
+		var st: Dictionary = (Net.transport as NetENetTransport).peer_stats(1)
+		print("enet t=%.1f thr=%d lastrtt=%d lastvar=%d rtt=%d var=%d epoch=%d cnt=%d" % [_t, st.get("throttle", -1), st.get("last_rtt", -1), st.get("last_var", -1), st.get("rtt", -1), st.get("rtt_var", -1), st.get("epoch", -1), st.get("counter", -1)])
 	if _log_t >= 0.1:
 		_log_t = 0.0
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size()})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size()})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -156,6 +175,12 @@ func _grab_throw(delta: float) -> void:
 				_set_phase("done")
 		"done":
 			ctrl.bot_move = Vector2.ZERO
+
+func _take_screenshot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var err := img.save_png(path)
+	_write({"event": "screenshot", "path": path, "err": err, "t": snappedf(_t, 0.01)})
 
 func _face(ctrl: Node3D, dir: Vector3) -> void:
 	if dir.length() < 0.001:

@@ -19,6 +19,18 @@ var _channel := 0
 var _mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE
 var _rng := RandomNumberGenerator.new()
 var stats := {"in": 0, "out": 0, "dropped": 0, "duplicated": 0}
+var debug_counts := false
+var type_stats := {"queued": {}, "flushed": {}, "drained": {}, "delivered": {}}   # per-stage packet counts (debug)
+
+func _count(stage: String, bytes: PackedByteArray) -> void:
+	if not debug_counts:
+		return
+	# SceneMultiplayer raw packets: [cmd u8][... ] ; our type byte is at offset 1 for raw commands.
+	var k := -1
+	if bytes.size() >= 2:
+		k = bytes[1] if (bytes[0] & 0x7) == 3 else bytes[0]  # SceneMultiplayer RAW command is 3; our type byte follows
+	var d: Dictionary = type_stats[stage]
+	d[k] = d.get(k, 0) + 1
 
 func _init(p: MultiplayerPeer = null) -> void:
 	_rng.randomize()
@@ -69,6 +81,7 @@ func _put_packet_script(p_buffer: PackedByteArray) -> Error:
 	if inner == null:
 		return ERR_UNCONFIGURED
 	stats["out"] += 1
+	_count("queued", p_buffer)
 	if enabled and _mode == MultiplayerPeer.TRANSFER_MODE_UNRELIABLE:
 		if loss > 0.0 and _rng.randf() < loss:
 			stats["dropped"] += 1
@@ -87,6 +100,7 @@ func _flush_out() -> void:
 		inner.set_target_peer(e[1])
 		inner.transfer_channel = e[2]
 		inner.transfer_mode = e[3]
+		_count("flushed", e[4])
 		inner.put_packet(e[4])
 
 # ---- incoming ----
@@ -98,6 +112,7 @@ func _drain_in() -> void:
 		var mode := inner.get_packet_mode()
 		var bytes := inner.get_packet()
 		stats["in"] += 1
+		_count("drained", bytes)
 		_insert_sorted(_in, [_now() + _delay_for(mode), peer, ch, mode, bytes])
 
 func _due_count() -> int:
@@ -126,6 +141,7 @@ func _get_packet_script() -> PackedByteArray:
 	if _in.is_empty():
 		return PackedByteArray()
 	var e: Array = _in.pop_front()
+	_count("delivered", e[4])
 	return e[4]
 
 func _get_max_packet_size() -> int:

@@ -20,6 +20,8 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 
 func _ready() -> void:
 	is_local = net.is_local_authority()
 	camera.current = is_local
+	if is_local:
+		rotation.y = PI  # spawn points are on the -Z side; face the props
 	if is_local and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Tint remote players so they are easy to tell apart.

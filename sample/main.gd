@@ -16,12 +16,17 @@ func _ready() -> void:
 	Net.peer_joined.connect(_on_peer_joined)
 	Net.session_ended.connect(_on_session_ended)
 	_parse_args()
+	Net.debug_ping = opts.has("debug-ping")
+	if opts.has("debug-ping"):
+		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
 	if opts.has("bot"):
 		var b := preload("res://sample/bot.gd").new()
 		b.name = "Bot"
 		b.mode = String(opts["bot"])
 		b.log_path = String(opts.get("log", ""))
 		b.exit_after = float(opts.get("exit-after", 0.0))
+		b.screenshot_path = String(opts.get("screenshot", ""))
+		b.screenshot_at = float(opts.get("screenshot-at", 4.0))
 		add_child(b)
 	if OS.has_feature("host") or opts.has("host"):
 		_host()
@@ -42,6 +47,7 @@ func _lag_opts() -> Dictionary:
 		"latency_ms": float(opts.get("lag", 0.0)),
 		"jitter_ms": float(opts.get("jitter", 0.0)),
 		"loss": float(opts.get("loss", 0.0)),
+		"lag_sim": not opts.has("no-lagsim"),
 	}
 
 func _host() -> void:
