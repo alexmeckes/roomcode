@@ -33,7 +33,11 @@ one or two players. Numbers are from `test/integration/compare_logs.py`.
 Bandwidth with 2 players and 24 props (23 at rest): host upload ~1.3–1.4 kB/s, client upload
 ~0.8 kB/s, client download ~1.6 kB/s. Props at rest cost zero.
 
-| grab, carry, throw over WebRTC (local Worker, STUN, localhost ICE) | 100 ms / 5% / 15 ms | 4 mm | 5 cm | pass |
+| grab, carry, throw over WebRTC (local Worker, STUN, localhost ICE) | 100 ms / 5% / 15 ms | 1–4 mm | 5 cm | pass |
+| two clients co-carry a 25 kg box 11 m, both release | 80 ms / 3% | 4–5 mm | n/a | pass |
+| host reloads the level while a client is mid-grab; client re-grabs and throws | 100 ms / 5% | 1 mm | 6 cm | pass |
+| synthetic speech from A relayed to B (726 packets sent, 695 received each hop at 5% loss) | 100 ms / 5% | n/a | n/a | pass |
+| 200 boxes, two players sprinting through the grid, everything settles | 100 ms | n/a | n/a | pass: host upload 3.3 kB/s mean, 8.6 kB/s peak, up to 12 moving entries/tick, 0 deferred |
 
 ## ENet finding (2026-09-14)
 

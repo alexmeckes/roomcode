@@ -4,10 +4,14 @@ Steam-first and WebRTC co-op networking for Godot 4.7+, built for "friendslop" g
 a host-authoritative world, grabbable and throwable physics props that feel right, proximity voice.
 Pure GDScript. No binaries of its own.
 
-**Status (2026-09-14):** week-2 prop-feel spike done; M1 in progress. ENet transport with a lag
-simulator, WebRTC transport with a Cloudflare signaling Worker (room codes, tested locally), the tick
-and snapshot layers, client-authoritative players, the prop state machine, and a playable sample.
-Steam and voice are next per `BUILD_PLAN.md`.
+**Status (2026-09-14, day 2):** three transports behind one adapter (ENet with a lag simulator,
+WebRTC with a Cloudflare signaling Worker and room codes, Steam lobbies with invites via GodotSteam),
+the tick and snapshot layers with a per-peer priority accumulator, client-authoritative players that
+push props, the full prop state machine including two-player co-carry of heavy props, runtime level
+changes with a ready barrier, proximity voice with a radio channel (TwoVoIP), and a playable sample.
+Every piece except Steam is verified by headless multi-process scenarios that also run in CI.
+The Steam transport is written but untested end to end: it needs two Steam accounts on two machines,
+and the Steam client on the build machine kept exiting during development.
 
 ## Run the sample
 
@@ -19,10 +23,19 @@ godot --path . -- --join --lag=100 --loss=0.05
 ```
 
 `--lag` is one-way simulated latency in ms, `--loss` a 0..1 drop probability on unreliable packets,
-`--jitter` in ms. Controls: WASD, mouse, Space, Shift sprint, E grab/drop, left click throw, Esc mouse.
+`--jitter` in ms, `--props=N` sets the box count (200 for a stress test). Controls: WASD, mouse, Space,
+Shift sprint, E grab/drop, left click throw, V push-to-talk (with `--ptt`), R radio, Esc mouse.
+Dark red boxes are heavy: two players can carry one together.
 
 In the editor, Debug → Customize Run Instances → set 2–4 instances and give one the feature tag
 `host` and the rest `client`.
+
+### Steam
+
+Needs GodotSteam (`tools/fetch_extensions.sh godotsteam`), a running Steam client, and
+`steam_appid.txt` (480 is Valve's development sandbox). Host with `--transport=steam`; the HUD shows the
+lobby id, Shift+Tab opens the overlay to invite, and a friend accepting the invite launches or joins
+automatically (`+connect_lobby`, `join_requested`). Two accounts on two machines are needed to test it.
 
 ### WebRTC with room codes
 
@@ -71,6 +84,10 @@ test/run_integration.sh                            # two sessions in one process
 test/integration/scenario_grab_throw.sh            # two processes: grab, carry, throw under lag
 test/integration/scenario_contest.sh               # three processes: denied grab, late join, holder crash
 test/integration/scenario_webrtc.sh                # real WebRTC on localhost via local wrangler
+test/integration/scenario_cohold.sh                # two clients carry one heavy box together
+test/integration/scenario_levelchange.sh           # host swaps the level mid-session
+test/integration/scenario_voice.sh                 # synthetic speech relayed host -> second client
+test/integration/scenario_stress.sh                # 200 boxes, two players shoving through them
 node infra/signaling/test/signaling.test.mjs       # the Worker alone
 ```
 
@@ -80,10 +97,11 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 ## Layout
 
 - `addons/netkit/core` session, tick clock, registry, packet writer/reader, wire schema
-- `addons/netkit/transport` transport interface, ENet, WebRTC + signaling client, lag simulator (`MultiplayerPeerExtension`)
+- `addons/netkit/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
+- `addons/netkit/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
 - `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting
 - `addons/netkit/replication` snapshot buffer, `NetTransform`
-- `addons/netkit/physics` `NetProp` state machine, `NetGrabber`
+- `addons/netkit/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
 - `addons/netkit/player` `NetPlayer`
 - `sample/` warehouse level, first-person player, HUD, harness and bots
 - `test/` unit, integration, bench

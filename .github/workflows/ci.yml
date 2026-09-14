@@ -16,8 +16,8 @@ jobs:
           node-version: 22
       - name: Signaling Worker test
         run: cd infra/signaling && npm ci && node test/signaling.test.mjs
-      - name: Fetch webrtc-native extension
-        run: tools/fetch_extensions.sh webrtc
+      - name: Fetch webrtc-native and TwoVoIP extensions
+        run: tools/fetch_extensions.sh webrtc && tools/fetch_extensions.sh twovoip
       - name: Import (builds the class cache)
         run: timeout 180 godot --headless --path . --editor --quit || true
       - name: Unit tests
@@ -30,6 +30,14 @@ jobs:
         run: GODOT=godot timeout 120 test/integration/scenario_contest.sh
       - name: Scenario WebRTC (local Worker, localhost ICE)
         run: GODOT=godot timeout 180 test/integration/scenario_webrtc.sh
+      - name: Scenario co-carry (two clients drag a heavy box)
+        run: GODOT=godot timeout 150 test/integration/scenario_cohold.sh
+      - name: Scenario level change mid-session
+        run: GODOT=godot timeout 150 test/integration/scenario_levelchange.sh
+      - name: Scenario voice relay (synthetic speech)
+        run: GODOT=godot timeout 120 test/integration/scenario_voice.sh
+      - name: Scenario 200-prop stress
+        run: GODOT=godot timeout 150 test/integration/scenario_stress.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
