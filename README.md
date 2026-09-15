@@ -59,7 +59,10 @@ The host prints `room code: ABC123` and shows it in the HUD. The menu has the sa
 To deploy the Worker: `npx wrangler login`, `npx wrangler deploy`, then `./setup_turn.sh` in
 `infra/signaling` to store a Cloudflare Realtime TURN key as Worker secrets so relayed connections
 work behind hard NATs (the deployed Worker has one). Without the key the Worker hands out STUN
-only; `node test/ice_check.mjs` shows which it is currently serving.
+only; `node test/ice_check.mjs` shows which it is currently serving. `--ice=relay` (or `ICE=relay`
+for the scenarios) exchanges only TURN candidates, forcing every packet through the relay.
+`test/integration/scenario_crossnet.sh` runs the grab/throw check against a GitHub Actions runner
+on another network via the `remote-peer` workflow (needs `gh auth login`).
 
 ## Use it in your game
 
