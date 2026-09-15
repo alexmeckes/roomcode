@@ -19,6 +19,11 @@ const MAX_RELEASE_MS := 6000.0
 const SMOOTH_RATE := 12.0
 
 @export var heavy := false   ## co-carry: host-simulated springs instead of riding one hand
+@export var respawn_at_home := true   ## leaving netkit/world_bound puts it back where it started, at rest
+
+signal out_of_bounds()   ## the authority noticed it fell out; it is on its way home
+
+var home := Transform3D.IDENTITY   ## pose at _ready
 
 var rb: RigidBody3D
 var holders: Array[int] = []           ## CO_HELD: everyone pulling on it
@@ -52,6 +57,7 @@ func _ready() -> void:
 		return
 	_saved_layer = rb.collision_layer
 	_saved_mask = rb.collision_mask
+	home = rb.global_transform
 	if session:
 		session.session_started.connect(_on_session_started)
 		session.peer_joined.connect(_on_peer_joined)
@@ -537,6 +543,12 @@ func _physics_process(delta: float) -> void:
 				rb.global_transform = _hand.global_transform
 		NetSchema.PropState.RELEASED:
 			if is_authority_local():
+				if respawn_at_home and _oob(rb.global_position):
+					# Our throw left the world: hand it back from its home pose, at rest.
+					out_of_bounds.emit()
+					_apply_state(home.origin, home.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO)
+					_finish_release_locally()
+					return
 				if _is_still():
 					_still_frames += 1
 				else:
@@ -553,7 +565,29 @@ func _physics_process(delta: float) -> void:
 func _is_still() -> bool:
 	return rb.sleeping or (rb.linear_velocity.length_squared() < 0.0001 and rb.angular_velocity.length_squared() < 0.0001)
 
+static func _oob(p: Vector3) -> bool:
+	var b := NetSchema.world_bound()
+	return p.y < -b or absf(p.x) > b or absf(p.z) > b
+
+func _home_state() -> Array:
+	return [home.origin, home.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO]
+
+## Host: whatever it was doing, put it back at rest where it started and tell everyone.
+func _host_send_home() -> void:
+	out_of_bounds.emit()
+	if not holders.is_empty():
+		holders.clear()
+		_targets.clear()
+		_local_cohold = false
+		session.broadcast_entity_event(self, NetSchema.Packet.COHOLD_UPDATE, _cohold_payload())
+	_host_take_over(_home_state(), authority_peer if authority_peer != 1 else 0)
+
 func _host_step(delta: float) -> void:
+	if respawn_at_home and state != NetSchema.PropState.HELD:
+		var p: Vector3 = _latest_state[0] if (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty()) else rb.global_position
+		if _oob(p):
+			_host_send_home()
+			return
 	match state:
 		NetSchema.PropState.CO_HELD:
 			_cohold_step()

@@ -2,7 +2,7 @@ extends Node
 ## Sample entry point and dev harness.
 ## Args after "--": --host | --join[=address] [--transport=enet|webrtc] [--port=N] [--signal=ws://host:port]
 ##                 [--code=ROOM] [--code-file=path] [--ice=all|relay] [--lag=ms] [--jitter=ms] [--loss=0.05]
-##                 [--name=str] [--bot=observer|grab_throw] [--log=path] [--exit-after=sec]
+##                 [--name=str] [--bot=observer|grab_throw|...] [--log=path] [--exit-after=sec] [--world-bound=m]
 ## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
 
 @export var player_scene: PackedScene = preload("res://sample/player/player.tscn")
@@ -16,6 +16,8 @@ var menu: Control
 func _ready() -> void:
 	_parse_args()
 	_setup_input()
+	if opts.has("world-bound"):
+		ProjectSettings.set_setting("netkit/world_bound", float(opts["world-bound"]))
 	Net.level_container = $World
 	Net.levels = [warehouse_scene]
 	Net.load_level(0)

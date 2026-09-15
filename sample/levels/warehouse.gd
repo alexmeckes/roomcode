@@ -1,3 +1,4 @@
+class_name Warehouse
 extends Node3D
 ## Built in code so the prop count is a number, not 50 scene nodes. Runs identically on every peer,
 ## which is what gives static entities matching ids.
@@ -11,7 +12,15 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--props="):
 			prop_count = int(a.substr(8))
-	_add_box("Floor", Vector3(0, -0.5, 0), Vector3(size, 1, size), Color(0.35, 0.37, 0.4))
+	# Floor with a 3 m pit at the -X/-Z corner: things that fall in leave the world bound and come
+	# back (props to their home pose, players to their spawn point).
+	var h := size / 2.0
+	var fc := Color(0.35, 0.37, 0.4)
+	_add_box("FloorMain", Vector3(0, -0.5, (h - 9.0) / 2.0), Vector3(size, 1, h + 9.0), fc)
+	_add_box("FloorSouth", Vector3(0, -0.5, -h + 1.5), Vector3(size, 1, 3), fc)
+	_add_box("FloorWest", Vector3(-h + 1.5, -0.5, -10.5), Vector3(3, 1, 3), fc)
+	_add_box("FloorEast", Vector3((h - 9.0) / 2.0 + 0.0, -0.5, -10.5), Vector3(h + 9.0, 1, 3), fc)
+	_add_hazard("Zapper", Vector3(10, 1, -10), Vector3(2, 2, 2))
 	for i in 4:
 		var a := i * PI / 2
 		var pos := Vector3(cos(a), 0, sin(a)) * (size / 2)
@@ -55,6 +64,34 @@ func _spawn_props() -> void:
 			var m := StandardMaterial3D.new(); m.albedo_color = Color(0.55, 0.2, 0.15)
 			p.get_node("Mesh").material_override = m
 		add_child(p)
+
+## A red zone that kills the local player on contact (the sample's respawn timer brings them back).
+func _add_hazard(n: String, pos: Vector3, sz: Vector3) -> void:
+	var area := Area3D.new()
+	area.name = n
+	area.position = pos
+	var shape := CollisionShape3D.new()
+	var bs := BoxShape3D.new(); bs.size = sz
+	shape.shape = bs
+	area.add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = sz
+	var m := StandardMaterial3D.new(); m.albedo_color = Color(0.9, 0.1, 0.1, 0.45); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.material = m
+	mesh.mesh = bm
+	area.add_child(mesh)
+	area.body_entered.connect(func(b: Node3D):
+		var np := b.get_node_or_null("NetPlayer") as NetPlayer
+		if np and np.is_local_authority() and np.alive:
+			np.kill())
+	add_child(area)
+
+## World-space centre of the pit, for bots.
+static func pit_center() -> Vector3:
+	return Vector3(-10.5, 0.0, -10.5)
+
+static func hazard_center() -> Vector3:
+	return Vector3(10.0, 0.0, -10.0)
 
 func set_prop_count(n: int) -> void:
 	prop_count = n

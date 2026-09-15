@@ -17,6 +17,11 @@ func _ready() -> void:
 	_body = get_parent() as Node3D
 	camera = _body.get_node_or_null(camera_path) as Camera3D
 	hand = _body.get_node_or_null(hand_path) as Node3D
+	# Let go when the player dies or falls out of the world; the prop then finds its own way home.
+	for c in _body.get_children():
+		if c is NetPlayer:
+			c.died.connect(drop)
+			c.fell_out_of_world.connect(drop)
 
 func aim_prop() -> NetProp:
 	if camera == null:

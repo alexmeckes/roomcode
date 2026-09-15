@@ -23,6 +23,33 @@ fail = []
 if not host_rows or not cli_rows:
     print("FAIL: empty logs"); sys.exit(1)
 
+if mode == "hazard":
+    ev = {e["event"] for e in cli_ev}
+    for need in ["grabbed", "thrown_into_pit", "prop_home", "fell", "respawned_from_fall", "died", "spectating", "respawned"]:
+        if need not in ev: fail.append(f"client never logged {need}")
+    spect = [e for e in cli_ev if e.get("event") == "spectating"]
+    if spect and spect[0].get("target") != 1: fail.append(f"spectator should follow the host (peer 1), got {spect[0].get('target')}")
+    h0 = host_rows[0]["pos"]; hN = host_rows[-1]["pos"]; cN = cli_rows[-1]["pos"]
+    print(f"prop: host start {h0} end {hN} (state {host_rows[-1]['state']}); client end {cN} (state {cli_rows[-1]['state']})")
+    if dist(h0, hN) > 0.35: fail.append(f"prop did not return home on the host ({dist(h0, hN):.2f} m away)")
+    if dist(hN, cN) > 0.05: fail.append(f"host/client prop disagree by {dist(hN, cN):.3f} m")
+    if host_rows[-1]["state"] != 0 or cli_rows[-1]["state"] != 0: fail.append("prop not AT_REST at the end")
+    left_world = any(r["pos"][1] < -5 for r in host_rows)
+    if not left_world: fail.append("host never saw the prop below the floor (was it thrown into the pit?)")
+    remote = [r["remote"] for r in host_rows if r.get("remote")]
+    if not remote: fail.append("host never saw the remote player")
+    else:
+        anims = {r[2] for r in remote}
+        if "walk" not in anims: fail.append(f"host never saw the remote player walking (anims {anims})")
+        if not any(not r[1] for r in remote): fail.append("host never saw the remote player dead")
+        if not remote[-1][1]: fail.append("remote player still dead at the end")
+    trig = [e for e in host_ev if e.get("event") == "remote_trigger"]
+    if not any(e.get("name") == "throw" for e in trig): fail.append("host never received the throw one-shot")
+    print(f"host saw remote anims {sorted({r[2] for r in remote})}, dead samples {sum(1 for r in remote if not r[1])}, triggers {[e['name'] for e in trig]}")
+    if fail:
+        print("FAIL:\n  " + "\n  ".join(fail)); sys.exit(1)
+    print("PASS"); sys.exit(0)
+
 thrown = [e for e in cli_ev if e.get("event") == "thrown"]
 if not thrown: fail.append("client never threw the prop")
 if mode == "grab_throw":

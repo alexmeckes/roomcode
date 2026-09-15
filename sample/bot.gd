@@ -103,9 +103,10 @@ func _process(delta: float) -> void:
 		print("enet t=%.1f thr=%d lastrtt=%d lastvar=%d rtt=%d var=%d epoch=%d cnt=%d" % [_t, st.get("throttle", -1), st.get("last_rtt", -1), st.get("last_var", -1), st.get("rtt", -1), st.get("rtt_var", -1), st.get("epoch", -1), st.get("counter", -1)])
 	if _log_t >= 0.1:
 		_log_t = 0.0
+		_hook_remote_triggers()
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats()})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats(), "alive": _alive(), "remote": _remote_info(), "spect": _spectating()})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -117,6 +118,8 @@ func _process(delta: float) -> void:
 			_walk(delta)
 		"cohold":
 			_cohold(delta)
+		"hazard":
+			_hazard(delta)
 
 func _cohold(delta: float) -> void:
 	# Approach the heavy prop (target_id), request the co-carry, once confirmed walk +X for 3 s, let go.
@@ -297,6 +300,98 @@ func _grab_throw(delta: float) -> void:
 		"done":
 			ctrl.bot_move = Vector2.ZERO
 
+func _hazard(delta: float) -> void:
+	# Grab prop 1, walk toward the pit, throw it in (the throw leaves the world: it goes home), walk
+	# into the pit ourselves (fall: respawn at the spawn point), then walk into the hazard zone (die,
+	# spectate, respawn after the sample's delay).
+	_phase_t += delta
+	var me := _me()
+	var prop := _prop()
+	if me == null:
+		return
+	var ctrl = me
+	var np: NetPlayer = ctrl.net
+	match _phase:
+		"wait":
+			if Net.active and Net.local_id > 0 and _t > 2.0:
+				_hook_remote_triggers()
+				_set_phase("approach")
+		"approach":
+			if prop == null or prop.rb == null:
+				return
+			var to: Vector3 = prop.rb.global_position - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			if to.length() > 1.8:
+				ctrl.bot_move = Vector2(0, -1)
+			else:
+				ctrl.bot_move = Vector2.ZERO
+				if ctrl.grabber.grab_prop(prop):
+					_write({"event": "grabbed", "t": snappedf(_t, 0.01)})
+					_set_phase("topit")
+				elif _phase_t > 8.0:
+					_write({"event": "grab_failed"})
+					_set_phase("done")
+		"topit":
+			var to: Vector3 = Warehouse.pit_center() - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			ctrl.head.rotation.x = -0.35   # aim down into the pit
+			ctrl.bot_move = Vector2(0, -1) if to.length() > 3.2 else Vector2.ZERO
+			if to.length() <= 3.2 or _phase_t > 10.0:
+				ctrl.throw()
+				_write({"event": "thrown_into_pit", "t": snappedf(_t, 0.01), "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
+				_set_phase("wait_home")
+		"wait_home":
+			ctrl.bot_move = Vector2.ZERO
+			if prop and prop.rb and prop.state == NetSchema.PropState.AT_REST and prop.rb.global_position.distance_to(prop.home.origin) < 0.5:
+				_write({"event": "prop_home", "t": snappedf(_t, 0.01)})
+				_set_phase("fall")
+			elif _phase_t > 8.0:
+				_write({"event": "prop_home_timeout", "state": prop.state if prop else -1})
+				_set_phase("fall")
+		"fall":
+			var to: Vector3 = Warehouse.pit_center() - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			ctrl.head.rotation.x = 0.0
+			ctrl.bot_move = Vector2(0, -1)
+			if me.global_position.y < -2.0:
+				_write({"event": "fell", "t": snappedf(_t, 0.01)})
+				ctrl.bot_move = Vector2.ZERO
+				_set_phase("after_fall")
+			elif _phase_t > 8.0:
+				_write({"event": "fall_timeout"})
+				_set_phase("tozap")
+		"after_fall":
+			if me.global_position.y > -0.5 and me.global_position.distance_to(np.spawn_position) < 1.5:
+				_write({"event": "respawned_from_fall", "t": snappedf(_t, 0.01)})
+				_set_phase("tozap")
+			elif _phase_t > 6.0:
+				_write({"event": "fall_respawn_timeout", "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
+				_set_phase("tozap")
+		"tozap":
+			var to: Vector3 = Warehouse.hazard_center() - me.global_position
+			to.y = 0.0
+			_face(ctrl, to)
+			ctrl.bot_move = Vector2(0, -1)
+			if not np.alive:
+				ctrl.bot_move = Vector2.ZERO
+				_write({"event": "died", "t": snappedf(_t, 0.01)})
+				_set_phase("dead")
+			elif _phase_t > 10.0:
+				_write({"event": "zap_timeout"})
+				_set_phase("done")
+		"dead":
+			if _phase_t > 0.5 and not _logged_spect:
+				_logged_spect = true
+				_write({"event": "spectating", "target": _spectating(), "t": snappedf(_t, 0.01)})
+			if np.alive:
+				_write({"event": "respawned", "t": snappedf(_t, 0.01), "spect": _spectating()})
+				_set_phase("done")
+		"done":
+			ctrl.bot_move = Vector2.ZERO
+
 func _take_screenshot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
@@ -333,3 +428,30 @@ func _voice_stats() -> Array:
 	for peer in v._outputs:
 		q = maxi(q, v.queue_frames(peer))
 	return [v.stats["tx"], v.stats["rx"], v.stats["relayed"], v.talkers().size(), q]
+
+var _logged_spect := false
+var _hooked_triggers := {}
+
+func _alive() -> bool:
+	var p := Net.find_player(Net.local_id)
+	return p.alive if p else true
+
+## The first remote player: alive flag and what its AnimationPlayer is doing.
+func _remote_info() -> Array:
+	for e in Net.registry.all():
+		if e is NetPlayer and e.owner_peer != Net.local_id and is_instance_valid(e.body):
+			var ap := e.body.get_node_or_null("Anim") as AnimationPlayer
+			return [e.owner_peer, e.alive, ap.current_animation if ap else ""]
+	return []
+
+func _spectating() -> int:
+	var sp := get_parent().get_node_or_null("Spectator") as NetSpectator
+	return sp.target_peer if sp and sp.spectating else 0
+
+## Log one-shot animations arriving on remote copies (proves ANIM_TRIGGER relays).
+func _hook_remote_triggers() -> void:
+	for e in Net.registry.all():
+		if e is NetPlayer and e.owner_peer != Net.local_id and e.anim and not _hooked_triggers.has(e.owner_peer):
+			_hooked_triggers[e.owner_peer] = true
+			var who: int = e.owner_peer
+			e.anim.triggered.connect(func(n: String): _write({"event": "remote_trigger", "from": who, "name": n, "t": snappedf(_t, 0.01)}))

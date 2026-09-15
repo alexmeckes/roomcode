@@ -1,8 +1,9 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://sample/player/player_controller.gd" id="1"]
 [ext_resource type="Script" path="res://addons/netkit/player/net_player.gd" id="2"]
 [ext_resource type="Script" path="res://addons/netkit/physics/net_grabber.gd" id="3"]
+[ext_resource type="Script" path="res://addons/netkit/player/net_animation.gd" id="4"]
 
 [sub_resource type="CapsuleShape3D" id="cap"]
 radius = 0.35
@@ -36,3 +37,7 @@ script = ExtResource("2")
 
 [node name="NetGrabber" type="Node" parent="."]
 script = ExtResource("3")
+
+[node name="NetAnimation" type="Node" parent="."]
+script = ExtResource("4")
+player_path = NodePath("../Anim")
