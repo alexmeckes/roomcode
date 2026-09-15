@@ -37,7 +37,7 @@ if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
     --data "{\"name\":\"$KEY_NAME\"}")
   TURN_ID=$(printf '%s' "$RESP" | json_field uid)
-  TURN_TOKEN=$(printf '%s' "$RESP" | json_field key)
+  TURN_TOKEN=$(printf '%s' "$RESP" | json_field secret)
   unset RESP
   echo "Created TURN key $TURN_ID"
 else
