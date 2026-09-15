@@ -31,7 +31,7 @@ func _build(name: String) -> Array:
 	s.level_root = level
 	var score := Node.new(); score.name = "Score"; level.add_child(score)
 	var st := NetState.new(); st.name = "NetState"; score.add_child(st)
-	var door := Node.new(); door.name = "Door"; door.set_script(preload("res://test/integration/door_stub.gd")); level.add_child(door)
+	var door := Node.new(); door.name = "Door"; door.set_script(preload("res://test/integration/stubs/door_stub.gd")); level.add_child(door)
 	var ds := NetState.new(); ds.name = "NetState"; ds.sync_properties = ["open"]; door.add_child(ds)
 	return [s, st, door]
 

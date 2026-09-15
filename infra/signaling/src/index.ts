@@ -3,12 +3,37 @@
 //   WS   /create                host opens a room; server replies {t:"created", code, peer:1, ice, peers}
 //   WS   /join/<CODE>           guest joins;       server replies {t:"joined",  code, peer:N, ice, peers}
 // Then JSON messages: offer/answer/ice relayed by "to" with "from" added; leave; kick (host only); ping.
+// Refusals arrive as a message on an accepted socket, {t:"error", reason}, then a close: the Godot
+// client cannot read an HTTP status from a failed upgrade, but it can read a reason.
+//   reasons: no_such_room, host_left, room_full, rate_limited
+// /create?max=N caps the room (default 8, 2..64). Per-IP limits: 30 creates and 120 joins a minute.
 export { Room } from "./room";
+export { Limiter } from "./limiter";
 
 export interface Env {
   ROOMS: DurableObjectNamespace;
+  LIMITER: DurableObjectNamespace;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  CREATE_LIMIT_PER_MIN?: string;
+  JOIN_LIMIT_PER_MIN?: string;
+}
+
+/** Accept the socket, say why, close. */
+export function wsError(reason: string): Response {
+  const pair = new WebSocketPair();
+  const [client, server] = [pair[0], pair[1]];
+  server.accept();
+  try { server.send(JSON.stringify({ t: "error", reason })); } catch {}
+  try { server.close(4004, reason); } catch {}
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+async function limited(env: Env, req: Request, what: string, limit: number): Promise<boolean> {
+  const ip = req.headers.get("CF-Connecting-IP") ?? "local";
+  const stub = env.LIMITER.get(env.LIMITER.idFromName(ip));
+  const res = await stub.fetch(`https://limiter/hit?key=${what}&limit=${limit}&window=60`);
+  return res.status === 429;
 }
 
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // no 0/O/1/I
@@ -38,11 +63,13 @@ export default {
     const upgrade = req.headers.get("Upgrade");
     if (url.pathname === "/create") {
       if (upgrade !== "websocket") return new Response("expected websocket", { status: 426 });
+      if (await limited(env, req, "create", Number(env.CREATE_LIMIT_PER_MIN ?? 30))) return wsError("rate_limited");
+      const max = Math.min(64, Math.max(2, Number(url.searchParams.get("max") ?? 8) || 8));
       // Pick a code whose room is not currently open. Collisions are rare (32^6); retry a few times.
       for (let attempt = 0; attempt < 5; attempt++) {
         const code = randomCode();
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-        const res = await stub.fetch(new Request(`https://room/create?code=${code}`, req));
+        const res = await stub.fetch(new Request(`https://room/create?code=${code}&max=${max}`, req));
         if (res.status !== 409) return res;
       }
       return new Response("could not allocate a room code", { status: 503 });
@@ -53,6 +80,7 @@ export default {
       if (upgrade !== "websocket") return new Response("expected websocket", { status: 426 });
       const code = normalizeCode(m[1]);
       if (!code) return new Response("bad room code", { status: 400 });
+      if (await limited(env, req, "join", Number(env.JOIN_LIMIT_PER_MIN ?? 120))) return wsError("rate_limited");
       const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
       return stub.fetch(new Request(`https://room/join?code=${code}`, req));
     }

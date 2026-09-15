@@ -73,3 +73,6 @@ func _handle(d: Dictionary) -> void:
 			kicked.emit()
 		"closed":
 			closed.emit(String(d.get("reason", "")))
+		"error":
+			# Refused before joining: no_such_room, host_left, room_full, rate_limited.
+			closed.emit(String(d.get("reason", "error")))

@@ -5,9 +5,17 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LIMITER", "class_name": "Limiter" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Limiter"] }
+  ],
+  // Per-IP limits per minute (override with --var for tests).
+  "vars": { "CREATE_LIMIT_PER_MIN": "30", "JOIN_LIMIT_PER_MIN": "120" },
   "observability": { "enabled": true }
   // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only.
 }

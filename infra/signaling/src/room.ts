@@ -1,12 +1,13 @@
 // One Durable Object per room code. Uses the WebSocket Hibernation API so an idle room costs nothing.
 // Peer ids follow Godot's MultiplayerPeer convention: the host is 1, guests are 2, 3, ...
-import type { Env } from "./index";
+import { wsError, type Env } from "./index";
 
 interface Meta {
   code: string;
   next: number;
   open: boolean;
   created: number;
+  max: number;
 }
 
 interface Attachment {
@@ -16,8 +17,12 @@ interface Attachment {
 
 const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
 const TURN_TTL_S = 4 * 60 * 60;
+const MAX_MESSAGE_BYTES = 16 * 1024;   // an SDP offer is a few KB
+const MAX_MESSAGES_PER_S = 60;         // ICE trickle is a burst of a dozen; this is a flood
 
 export class Room {
+  private rate = new Map<number, { s: number; n: number }>();   // per peer, this second
+
   constructor(private state: DurableObjectState, private env: Env) {}
 
   private async meta(): Promise<Meta | undefined> {
@@ -80,13 +85,15 @@ export class Room {
       }
       // Fresh room (or reuse of a dead one): close any stragglers.
       for (const ws of this.state.getWebSockets()) { try { ws.close(4001, "room reset"); } catch {} }
-      meta = { code, next: 2, open: true, created: Date.now() };
+      const max = Math.min(64, Math.max(2, Number(url.searchParams.get("max") ?? 8) || 8));
+      meta = { code, next: 2, open: true, created: Date.now(), max };
       await this.state.storage.put("meta", meta);
       await this.state.storage.deleteAlarm();
       peer = 1;
     } else if (url.pathname === "/join") {
-      if (!meta || !meta.open) return new Response("no such room", { status: 404 });
-      if (this.state.getWebSockets("host").length === 0) return new Response("host has left", { status: 410 });
+      if (!meta || !meta.open) return wsError("no_such_room");
+      if (this.state.getWebSockets("host").length === 0) return wsError("host_left");
+      if (this.peerIds().length >= (meta.max ?? 8)) return wsError("room_full");
       peer = meta.next++;
       await this.state.storage.put("meta", meta);
     } else {
@@ -107,9 +114,15 @@ export class Room {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== "string") return;
+    if (typeof message !== "string" || message.length > MAX_MESSAGE_BYTES) return;
     const from = (ws.deserializeAttachment() as Attachment | null)?.peer;
     if (from === undefined) return;
+    if (this.flooding(from)) {
+      try { ws.send(JSON.stringify({ t: "kicked", reason: "flood" })); } catch {}
+      await this.onGone(ws);
+      try { ws.close(4005, "flood"); } catch {}
+      return;
+    }
     let d: any;
     try { d = JSON.parse(message); } catch { return; }
     switch (d?.t) {
@@ -142,6 +155,14 @@ export class Room {
       default:
         return;
     }
+  }
+
+  private flooding(peer: number): boolean {
+    const s = Math.floor(Date.now() / 1000);
+    const r = this.rate.get(peer);
+    if (!r || r.s !== s) { this.rate.set(peer, { s, n: 1 }); return false; }
+    r.n++;
+    return r.n > MAX_MESSAGES_PER_S;
   }
 
   async webSocketClose(ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): Promise<void> {

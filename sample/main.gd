@@ -12,6 +12,7 @@ var _t := 0.0
 
 var opts := {}
 var menu: Control
+var lobby: NetLobby
 
 func _ready() -> void:
 	_parse_args()
@@ -32,6 +33,14 @@ func _ready() -> void:
 	Net.debug_dispatch = opts.has("debug-dispatch")
 	if opts.has("debug-ping"):
 		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
+	# Lobby panel (Tab): members, ready flags, kick, and Start reloads the level for everyone.
+	lobby = NetLobby.new()
+	lobby.name = "Lobby"
+	lobby.visible = false
+	lobby.position = Vector2(12, 200)
+	lobby.start_pressed.connect(func(): if Net.is_host: Net.change_level(0); lobby.visible = false)
+	lobby.leave_pressed.connect(func(): Net.leave("left"); lobby.visible = false)
+	$HUD.add_child(lobby)
 	if opts.has("bot"):
 		var b := preload("res://sample/bot.gd").new()
 		b.name = "Bot"
@@ -130,6 +139,12 @@ func _join() -> void:
 	var err := Net.join(_make_transport(), o)
 	if err != OK:
 		push_error("join failed: %d" % err)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB and Net.active:
+		lobby.visible = not lobby.visible
+		if DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if lobby.visible else Input.MOUSE_MODE_CAPTURED
 
 func _process(delta: float) -> void:
 	_t += delta

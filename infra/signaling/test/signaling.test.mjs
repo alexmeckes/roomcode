@@ -29,6 +29,15 @@ function connect(path) {
   });
 }
 
+// A refusal is an accepted socket that says why, then closes.
+async function expectError(path, reason) {
+  try {
+    const c = await connect(path);
+    const m = await c.next();
+    return m.t === "error" && m.reason === reason;
+  } catch { return false; }
+}
+
 async function expectRejected(path) {
   return new Promise((resolve) => {
     const ws = new WebSocket(BASE + path);
@@ -89,10 +98,31 @@ async function main() {
   host.ws.close();
   const closed = await c.next();
   ok(closed.t === "closed" && closed.reason === "host_left", "guest told the host left");
-  const rejected = await expectRejected(`/join/${code}`);
-  ok(rejected, "joining a closed room is rejected");
-  ok(await expectRejected("/join/ZZZZZZ"), "unknown code rejected");
+  ok(await expectError(`/join/${code}`, "no_such_room"), "joining a closed room: error no_such_room");
+  ok(await expectError("/join/ZZZZZZ", "no_such_room"), "unknown code: error no_such_room");
   ok(await expectRejected("/join/bad!"), "malformed code rejected");
+
+  console.log("== room cap / flood / rate limit");
+  const h2 = await connect("/create?max=2");
+  const c2 = await h2.next();
+  const g1 = await connect(`/join/${c2.code}`);
+  ok((await g1.next()).t === "joined", "guest fits in a 2-player room");
+  await h2.next();
+  ok(await expectError(`/join/${c2.code}`, "room_full"), "third peer: error room_full");
+  for (let i = 0; i < 80; i++) g1.send({ t: "ping" });
+  let kicked = false;
+  for (let i = 0; i < 80; i++) { const m = await g1.next(5000).catch(() => ({ t: "__closed" })); if (m.t === "kicked" && m.reason === "flood") { kicked = true; break; } if (m.t === "__closed") break; }
+  ok(kicked, "80 messages in a second: kicked for flooding");
+  if (!REMOTE) {
+    // wrangler dev runs with CREATE_LIMIT_PER_MIN=6; two rooms were created above.
+    let limitedAt = -1;
+    for (let i = 0; i < 8; i++) {
+      const c = await connect("/create");
+      const m = await c.next();
+      if (m.t === "error" && m.reason === "rate_limited") { limitedAt = i; break; }
+    }
+    ok(limitedAt >= 3 && limitedAt <= 5, `create rate limit kicks in (after ${limitedAt + 1} more creates)`);
+  }
 
   console.log(failures ? `---- ${failures} failures` : "---- all passed");
   return failures ? 1 : 0;
@@ -101,7 +131,7 @@ async function main() {
 let dev = null;
 let out = "";
 if (!REMOTE) {
-  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
+  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "CREATE_LIMIT_PER_MIN:6", "--ip", "127.0.0.1"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
   const ready = new Promise((resolve) => {
     dev.stdout.on("data", (d) => { out += d; if (/Ready on/.test(out)) resolve(true); });
     dev.stderr.on("data", (d) => { out += d; });
