@@ -56,9 +56,10 @@ SIGNAL_BASE=wss://netkit-signaling.alex-meckes.workers.dev node infra/signaling/
 ```
 
 The host prints `room code: ABC123` and shows it in the HUD. The menu has the same options.
-To deploy the Worker: `npx wrangler login`, `npx wrangler deploy`, then optionally
-`npx wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN` from a Cloudflare Realtime TURN key
-so relayed connections work behind hard NATs. Without them the Worker hands out STUN only.
+To deploy the Worker: `npx wrangler login`, `npx wrangler deploy`, then `./setup_turn.sh` in
+`infra/signaling` to store a Cloudflare Realtime TURN key as Worker secrets so relayed connections
+work behind hard NATs. Without the key the Worker hands out STUN only; `node test/ice_check.mjs`
+shows which it is currently serving.
 
 ## Use it in your game
 
