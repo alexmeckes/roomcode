@@ -1,0 +1,35 @@
+# A second peer on another network: joins an existing room through the deployed Worker, plays the
+# grab/throw bot, uploads its log. Dispatched by test/integration/scenario_crossnet.sh.
+name: remote-peer
+on:
+  workflow_dispatch:
+    inputs:
+      code: { description: "Room code to join", required: true }
+      bot: { description: "Bot mode", default: "grab_throw" }
+      seconds: { description: "Seconds to stay in the room", default: "25" }
+      ice: { description: "ICE policy: all or relay", default: "all" }
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot (headless Linux)
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Fetch webrtc-native
+        run: tools/fetch_extensions.sh webrtc
+      - name: Import (builds the class cache)
+        run: timeout 180 godot --headless --path . --editor --quit || true
+      - name: Join room ${{ inputs.code }} through the deployed Worker
+        run: |
+          mkdir -p test/out
+          timeout 150 godot --headless --path . -- --join --transport=webrtc --code=${{ inputs.code }} --ice=${{ inputs.ice }} --bot=${{ inputs.bot }} --log=test/out/remote_client.jsonl --exit-after=${{ inputs.seconds }} 2>&1 | tee test/out/remote_client.log
+          echo "log rows: $(grep -c . test/out/remote_client.jsonl)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: remote-peer-logs
+          path: test/out/

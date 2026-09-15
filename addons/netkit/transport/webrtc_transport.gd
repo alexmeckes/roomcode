@@ -24,6 +24,10 @@ var _pending_ice := {}    # remote peer id -> Array of [mid, index, sdp]
 var _ice_servers: Array = []
 var _is_host := false
 var _opts := {}
+## "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes
+## through the relay: a test of the TURN path, or a "hide my IP" option for players who want it.
+var ice_policy := "all"
+var ice_stats := {}  # remote peer id -> {"local": {type: count}, "remote": {type: count}}
 
 static func is_available() -> bool:
 	return OS.has_feature("web") or ClassDB.class_exists("WebRTCLibPeerConnection")
@@ -41,6 +45,7 @@ func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = true
 	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
+	ice_policy = String(opts.get("ice_policy", "all"))
 	_connect_signals()
 	return signaling.connect_create(signal_url)
 
@@ -48,6 +53,7 @@ func join(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = false
 	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
+	ice_policy = String(opts.get("ice_policy", "all"))
 	room_code = String(opts.get("code", "")).strip_edges().to_upper()
 	if room_code.length() != 6:
 		return ERR_INVALID_PARAMETER
@@ -95,6 +101,7 @@ func _on_created(code: String, id: int, ice: Array, _peers: Array) -> void:
 	_ice_servers = ice
 	_rtc = WebRTCMultiplayerPeer.new()
 	_rtc.create_server(CHANNELS_CONFIG)
+	_rtc.peer_connected.connect(_print_path)
 	peer = _wrap_with_lag_sim(_rtc, _opts)
 	room_created.emit(code)
 	peer_ready.emit()
@@ -105,12 +112,16 @@ func _on_joined(code: String, id: int, ice: Array, _peers: Array) -> void:
 	_ice_servers = ice
 	_rtc = WebRTCMultiplayerPeer.new()
 	_rtc.create_client(id, CHANNELS_CONFIG)
+	_rtc.peer_connected.connect(_print_path)
 	peer = _wrap_with_lag_sim(_rtc, _opts)
 	peer_ready.emit()
 
 func _new_connection(remote: int) -> WebRTCPeerConnection:
 	var c := WebRTCPeerConnection.new()
-	var err := c.initialize({"iceServers": _ice_servers})
+	var config := {"iceServers": _ice_servers}
+	if ice_policy == "relay":
+		config["iceTransportPolicy"] = "relay"
+	var err := c.initialize(config)
 	if err != OK:
 		push_error("netkit: WebRTCPeerConnection.initialize failed (%d); is the webrtc-native extension installed?" % err)
 		return null
@@ -118,7 +129,12 @@ func _new_connection(remote: int) -> WebRTCPeerConnection:
 		c.set_local_description(type, sdp)
 		signaling.send({"t": type, "to": remote, "sdp": sdp}))
 	c.ice_candidate_created.connect(func(mid: String, index: int, sdp: String):
+		var typ := _candidate_type(sdp)
+		_count_candidate(remote, "local", typ)
+		if ice_policy == "relay" and typ != "relay":
+			return
 		signaling.send({"t": "ice", "to": remote, "mid": mid, "index": index, "sdp": sdp}))
+	ice_stats[remote] = {"local": {}, "remote": {}}
 	_conns[remote] = c
 	_remote_set[remote] = false
 	_pending_ice[remote] = []
@@ -158,6 +174,10 @@ func _on_answer(from: int, sdp: String) -> void:
 func _on_ice(from: int, mid: String, index: int, sdp: String) -> void:
 	if not _conns.has(from):
 		return
+	var typ := _candidate_type(sdp)
+	_count_candidate(from, "remote", typ)
+	if ice_policy == "relay" and typ != "relay":
+		return
 	if _remote_set.get(from, false):
 		(_conns[from] as WebRTCPeerConnection).add_ice_candidate(mid, index, sdp)
 	else:
@@ -169,3 +189,24 @@ func _on_peer_left(id: int) -> void:
 	_conns.erase(id)
 	_remote_set.erase(id)
 	_pending_ice.erase(id)
+	ice_stats.erase(id)
+
+## Candidate type from an ICE candidate line: host (local address), srflx (public address seen by
+## STUN), relay (TURN). With "relay" policy only relay candidates are exchanged.
+static func _candidate_type(sdp: String) -> String:
+	var i := sdp.find(" typ ")
+	if i < 0:
+		return "?"
+	var rest := sdp.substr(i + 5)
+	var sp := rest.find(" ")
+	return rest if sp < 0 else rest.substr(0, sp)
+
+func _count_candidate(remote: int, side: String, typ: String) -> void:
+	if not ice_stats.has(remote):
+		return
+	var d: Dictionary = ice_stats[remote][side]
+	d[typ] = int(d.get(typ, 0)) + 1
+
+func _print_path(id: int) -> void:
+	var st: Dictionary = ice_stats.get(id, {"local": {}, "remote": {}})
+	print("netkit webrtc: peer %d connected (ice policy %s); candidates local %s remote %s" % [id, ice_policy, st["local"], st["remote"]])

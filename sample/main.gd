@@ -1,7 +1,7 @@
 extends Node
 ## Sample entry point and dev harness.
 ## Args after "--": --host | --join[=address] [--transport=enet|webrtc] [--port=N] [--signal=ws://host:port]
-##                 [--code=ROOM] [--code-file=path] [--lag=ms] [--jitter=ms] [--loss=0.05]
+##                 [--code=ROOM] [--code-file=path] [--ice=all|relay] [--lag=ms] [--jitter=ms] [--loss=0.05]
 ##                 [--name=str] [--bot=observer|grab_throw] [--log=path] [--exit-after=sec]
 ## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
 
@@ -103,6 +103,7 @@ func _lag_opts() -> Dictionary:
 		"port": int(opts.get("port", NetENetTransport.DEFAULT_PORT)),
 		"signal_url": String(opts.get("signal", NetSchema.signal_url())),
 		"code": String(opts.get("code", "")),
+		"ice_policy": String(opts.get("ice", "all")),
 		"latency_ms": float(opts.get("lag", 0.0)),
 		"jitter_ms": float(opts.get("jitter", 0.0)),
 		"loss": float(opts.get("loss", 0.0)),
