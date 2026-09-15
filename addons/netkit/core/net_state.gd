@@ -1,0 +1,144 @@
+class_name NetState
+extends NetEntity
+## Replicated key/value state with change notification. Attach under any node (a plain Node is
+## fine). The host has authority by default; `owner_authority` hands it to the owning peer for
+## per-player state (loadout, colour). Non-authorities call set_value too: it becomes a request the
+## host validates. Late joiners and peers finishing a level load get the full state.
+##
+##   $Score.set_value("blue", 3)                # authority: applied now, replicated reliably
+##   $Score.changed.connect(func(k, v, old): ...)
+##   $Door.sync_properties = ["open"]           # mirror the parent's `open` property automatically
+##   $Door.validate = func(from, key, value): return key == "open"   # host: who may request what
+
+signal changed(key: String, value: Variant, old: Variant)
+signal request_received(from: int, key: String, value: Variant)   ## host, before validation
+
+@export var owner_authority := false
+@export var sync_properties: PackedStringArray = []   ## parent properties mirrored on every peer
+## Host: func(from: int, key: String, value) -> bool. Unset accepts every request.
+var validate: Callable = Callable()
+
+var values := {}
+var _sent := {}
+
+func kind() -> int:
+	return NetSchema.Kind.STATE
+
+func _ready() -> void:
+	super()
+	for p in sync_properties:
+		if node and p in node:
+			values[p] = node.get(p)
+			_sent[p] = node.get(p)
+	if session:
+		session.peer_joined.connect(_send_full)
+		session.peer_level_ready.connect(_send_full)
+		session.time.ticked.connect(_on_tick)
+
+func has_authority() -> bool:
+	if session == null or not session.active:
+		return false
+	return session.local_id == owner_peer if owner_authority else session.is_host
+
+func get_value(key: String, default: Variant = null) -> Variant:
+	return values.get(key, default)
+
+## Authority: apply and replicate. Anyone else: ask the host.
+func set_value(key: String, value: Variant) -> void:
+	if not has_authority():
+		request(key, value)
+		return
+	if not _apply(key, value):
+		return
+	if session.is_host:
+		session.broadcast_entity_event(self, NetSchema.Packet.STATE_SET, _encode({key: value}))
+	else:
+		session.send_entity_event(self, NetSchema.Packet.STATE_SET, _encode({key: value}), 1)
+
+## Ask the host to set a value. The host answers by replicating the change (or staying silent).
+func request(key: String, value: Variant) -> void:
+	if session == null or not session.active:
+		return
+	if session.is_host:
+		_host_request(session.local_id, key, value)
+	else:
+		session.send_entity_event(self, NetSchema.Packet.STATE_REQUEST, _encode({key: value}), 1)
+
+func _apply(key: String, value: Variant) -> bool:
+	var had := values.has(key)
+	var old: Variant = values.get(key)
+	if had and old == value:
+		return false
+	values[key] = value
+	if key in sync_properties and node:
+		node.set(key, value)
+		_sent[key] = value
+	changed.emit(key, value, old)
+	return true
+
+func _apply_many(d: Dictionary) -> void:
+	for k in d:
+		_apply(String(k), d[k])
+
+## Mirrored properties: the authority polls them each tick and replicates what changed.
+func _on_tick(_tick: int) -> void:
+	if node == null or sync_properties.is_empty() or not has_authority():
+		return
+	for p in sync_properties:
+		var v: Variant = node.get(p)
+		if v != _sent.get(p):
+			_sent[p] = v
+			set_value(p, v)
+
+func _host_request(from: int, key: String, value: Variant) -> void:
+	request_received.emit(from, key, value)
+	if validate.is_valid() and not bool(validate.call(from, key, value)):
+		return
+	if owner_authority and owner_peer != session.local_id:
+		return   # only the owner writes this state
+	set_value(key, value)
+
+func _send_full(peer: int) -> void:
+	if session == null or not session.is_host or peer == session.local_id or values.is_empty():
+		return
+	session.send_entity_event(self, NetSchema.Packet.STATE_SET, _encode(values), peer)
+
+func handle_event(type: int, from: int, r: NetPacketReader) -> void:
+	match type:
+		NetSchema.Packet.STATE_SET:
+			var d := _decode(r)
+			if session.is_host:
+				if not owner_authority or from != owner_peer:
+					return
+				_apply_many(d)
+				session.broadcast_entity_event(self, NetSchema.Packet.STATE_SET, _encode(d), from)
+			elif from == 1:
+				_apply_many(d)
+		NetSchema.Packet.STATE_REQUEST:
+			if not session.is_host:
+				return
+			var d := _decode(r)
+			for k in d:
+				_host_request(from, String(k), d[k])
+
+func write_spawn_state(w: NetPacketWriter) -> void:
+	w.put_bytes_raw(_encode(values))
+
+func read_spawn_state(r: NetPacketReader) -> void:
+	_apply_many(_decode(r))
+
+static func _encode(d: Dictionary) -> PackedByteArray:
+	var w := NetPacketWriter.new()
+	w.put_u16(d.size())
+	for k in d:
+		w.put_string(String(k))
+		w.put_bytes(var_to_bytes(d[k]))
+	return w.bytes()
+
+static func _decode(r: NetPacketReader) -> Dictionary:
+	var d := {}
+	var n := r.get_u16()
+	for i in n:
+		var k := r.get_string()
+		d[k] = bytes_to_var(r.get_bytes())
+	return d

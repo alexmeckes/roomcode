@@ -6,12 +6,14 @@ extends Node
 var net_id := 0            ## 0 until registered; static entities get ids in _ready order
 var owner_peer := 1        ## peer with authority: host for props, the controlling client for players
 var session: NetSession
-var body: Node3D
+var body: Node3D           ## the parent, when it is a Node3D (props, players, transforms)
+var node: Node             ## the parent, whatever it is (state on a plain Node works too)
 var buffer := NetSnapshotBuffer.new()
 var last_snapshot_tick := -1
 
 func _ready() -> void:
-	body = get_parent() as Node3D
+	node = get_parent()
+	body = node as Node3D
 	session = NetSession.find_for(self)
 	if session:
 		buffer.tick_dt = session.time.tick_dt

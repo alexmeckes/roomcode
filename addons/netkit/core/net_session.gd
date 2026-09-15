@@ -7,7 +7,11 @@ extends Node
 signal session_started(is_host: bool)
 signal session_ended(reason: String)
 signal peer_joined(id: int)      ## welcomed and in game
+signal peer_rejoined(id: int, previous_id: int)  ## host: the same identity came back (fires just before peer_joined)
 signal peer_left(id: int)
+signal peers_changed()           ## the peer list or a ready flag changed (every peer)
+signal kicked(reason: String)    ## this peer was kicked; session_ended follows
+signal event_received(name: String, args: Array, from: int)  ## named events (send_event)
 signal entity_added(entity: NetEntity)
 signal entity_removed(entity: NetEntity)
 signal level_loaded(index: int)     ## this peer finished loading a level (local)
@@ -38,7 +42,13 @@ var registry := NetRegistry.new()
 var is_host := false
 var local_id := 0
 var active := false
-var peers := {}   # id -> {"state": PeerState, "name": String, "rtt_ms": float}
+var peers := {}   # id -> {"state": PeerState, "name": String, "rtt_ms": float, "ready": bool}
+## 16 random bytes that identify this player across reconnects. Persist it (identity_path) to
+## survive a crash; leave it per-process for throwaway instances.
+var identity := PackedByteArray()
+var identity_path := ""   ## e.g. "user://netkit_identity.bin"; loaded/saved in load_identity()
+var _identities := {}     # host: identity hex -> {"peer": int, "persist": Dictionary}
+var _event_handlers := {} # name -> Array[Callable]
 var stats := {"in_bps": 0.0, "out_bps": 0.0, "in_pps": 0.0, "out_pps": 0.0}
 
 var _mp: SceneMultiplayer
@@ -71,6 +81,7 @@ func _init() -> void:
 	add_child(time)
 	time.ticked.connect(_on_tick)
 	_register_core_handlers()
+	identity = Crypto.new().generate_random_bytes(16)
 
 func _enter_tree() -> void:
 	if _tree_bound:
@@ -126,7 +137,8 @@ func host(t: NetTransport, opts: Dictionary = {}) -> Error:
 	local_id = 1
 	active = true
 	time.is_authority = true
-	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0, "joined": true}
+	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0, "joined": true, "ready": false}
+	_identities[identity.hex_encode()] = {"peer": 1, "persist": {}}
 	session_started.emit(true)
 	peer_joined.emit(1)
 	return OK
@@ -166,10 +178,178 @@ func leave(reason: String = "left") -> void:
 		transport.leave()
 	_mp.multiplayer_peer = OfflineMultiplayerPeer.new()
 	peers.clear()
+	_identities.clear()
 	_despawn_all_dynamic()
 	local_id = 0
 	is_host = false
 	session_ended.emit(reason)
+
+## Load (or create and save) a persistent identity so a crashed player rejoins as themselves.
+func load_identity(path: String = "user://netkit_identity.bin") -> void:
+	identity_path = path
+	if FileAccess.file_exists(path):
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f and f.get_length() == 16:
+			identity = f.get_buffer(16)
+			return
+	var w := FileAccess.open(path, FileAccess.WRITE)
+	if w:
+		w.store_buffer(identity)
+
+## Host: per-identity storage that survives a reconnect (score, slot, loadout...). Game code
+## writes into the returned Dictionary; peer_rejoined tells it when to read it back.
+func persist(peer: int) -> Dictionary:
+	for h in _identities:
+		if _identities[h]["peer"] == peer:
+			return _identities[h]["persist"]
+	var d := {}
+	_identities["peer:%d" % peer] = {"peer": peer, "persist": d}
+	return d
+
+## Host: tell a peer why, then drop it.
+func kick(id: int, reason: String = "kicked") -> void:
+	if not is_host or id == local_id or not peers.has(id):
+		return
+	_w.clear(); _w.put_u8(NetSchema.Packet.KICKED); _w.put_string(reason)
+	send(_w.bytes(), id, NetSchema.CH_EVENT, true)
+	if transport:
+		transport.kick(id)
+	get_tree().create_timer(0.5).timeout.connect(func():
+		if active and _mp.multiplayer_peer and peers.has(id):
+			_mp.multiplayer_peer.disconnect_peer(id))
+
+## Lobby readiness. Every peer sees the flags through PEER_LIST; the host decides what "ready" gates.
+func set_ready(ready: bool) -> void:
+	if not active or local_id == 0 or not peers.has(local_id):
+		return
+	peers[local_id]["ready"] = ready
+	if is_host:
+		_broadcast_peer_list()
+		peers_changed.emit()
+	else:
+		_w.clear(); _w.put_u8(NetSchema.Packet.READY); _w.put_u8(1 if ready else 0)
+		send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
+
+func is_ready(id: int) -> bool:
+	return bool(peers.get(id, {}).get("ready", false))
+
+func all_ready() -> bool:
+	for id in peers:
+		if not peers[id].get("ready", false):
+			return false
+	return not peers.is_empty()
+
+## Named events with any args (Variant-encoded). to = 0 reaches everyone, including the sender
+## (delivered locally at once). Clients route through the host.
+func send_event(name: String, args: Array = [], to: int = 0, reliable: bool = true) -> void:
+	if not active or local_id == 0:
+		return
+	var w := NetPacketWriter.new()
+	w.put_u8(NetSchema.Packet.EVENT); w.put_u32(local_id); w.put_u32(to)
+	w.put_string(name); w.put_bytes(var_to_bytes(args))
+	var channel := NetSchema.CH_EVENT if reliable else NetSchema.CH_SNAPSHOT
+	if is_host:
+		if to == 0:
+			broadcast_in_game(w.bytes(), channel, reliable)
+			_deliver_event(name, args, local_id)
+		elif to == local_id:
+			_deliver_event(name, args, local_id)
+		else:
+			send(w.bytes(), to, channel, reliable)
+	else:
+		send(w.bytes(), 1, channel, reliable)
+		if to == 0:
+			_deliver_event(name, args, local_id)
+
+func on_event(name: String, cb: Callable) -> void:
+	if not _event_handlers.has(name):
+		_event_handlers[name] = []
+	_event_handlers[name].append(cb)
+
+func off_event(name: String, cb: Callable) -> void:
+	if _event_handlers.has(name):
+		_event_handlers[name].erase(cb)
+
+func _deliver_event(name: String, args: Array, from: int) -> void:
+	event_received.emit(name, args, from)
+	for cb in _event_handlers.get(name, []):
+		(cb as Callable).callv(args)
+
+func _on_event(from: int, r: NetPacketReader) -> void:
+	var origin := r.get_u32()
+	var to := r.get_u32()
+	var name := r.get_string()
+	var args = bytes_to_var(r.get_bytes())
+	if not (args is Array):
+		return
+	if is_host:
+		if origin != from:
+			return
+		if to == 0:
+			var w := NetPacketWriter.new()
+			w.put_u8(NetSchema.Packet.EVENT); w.put_u32(origin); w.put_u32(0)
+			w.put_string(name); w.put_bytes(var_to_bytes(args))
+			broadcast_in_game(w.bytes(), NetSchema.CH_EVENT, true, from)
+			_deliver_event(name, args, origin)
+		elif to == local_id:
+			_deliver_event(name, args, origin)
+		elif peers.has(to):
+			var w := NetPacketWriter.new()
+			w.put_u8(NetSchema.Packet.EVENT); w.put_u32(origin); w.put_u32(to)
+			w.put_string(name); w.put_bytes(var_to_bytes(args))
+			send(w.bytes(), to, NetSchema.CH_EVENT, true)
+	elif from == 1:
+		_deliver_event(name, args, origin)
+
+func _on_kicked(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var reason := r.get_string()
+	kicked.emit(reason)
+	leave(reason)
+
+func _on_ready_flag(from: int, r: NetPacketReader) -> void:
+	if not is_host or not peers.has(from):
+		return
+	peers[from]["ready"] = r.get_u8() != 0
+	_broadcast_peer_list()
+	peers_changed.emit()
+
+func _broadcast_peer_list() -> void:
+	if not is_host:
+		return
+	var w := NetPacketWriter.new()
+	w.put_u8(NetSchema.Packet.PEER_LIST)
+	var ids := peers.keys()
+	ids.sort()
+	w.put_u16(ids.size())
+	for id in ids:
+		w.put_u32(id); w.put_string(String(peers[id].get("name", "")))
+		w.put_u8(1 if peers[id].get("ready", false) else 0); w.put_u8(int(peers[id]["state"]))
+	# Everyone welcomed or beyond gets the list, so lobbies fill in while others are still loading.
+	for id in peers:
+		if id != local_id and int(peers[id]["state"]) >= PeerState.LOADING:
+			send(w.bytes(), id, NetSchema.CH_EVENT, true)
+
+func _on_peer_list(from: int, r: NetPacketReader) -> void:
+	if from != 1 or is_host:
+		return
+	var n := r.get_u16()
+	var seen := {}
+	for i in n:
+		var id := r.get_u32()
+		var pname := r.get_string()
+		var ready := r.get_u8() != 0
+		var st := r.get_u8()
+		seen[id] = true
+		if not peers.has(id):
+			peers[id] = {"state": st, "name": pname, "rtt_ms": 0.0, "ready": ready}
+		else:
+			peers[id]["state"] = st; peers[id]["name"] = pname; peers[id]["ready"] = ready
+	for id in peers.keys():
+		if not seen.has(id):
+			peers.erase(id)
+	peers_changed.emit()
 
 func peer_state(id: int) -> int:
 	return peers.get(id, {}).get("state", -1)
@@ -204,6 +384,8 @@ func _on_peer_disconnected(id: int) -> void:
 				despawn(did)
 		if was_in_game:
 			peer_left.emit(id)
+		_broadcast_peer_list()
+		peers_changed.emit()
 		_check_level_barrier()
 
 func _on_connected_to_server() -> void:
@@ -216,6 +398,7 @@ func _on_connected_to_server() -> void:
 	_w.put_u8(NetSchema.Packet.HELLO)
 	_w.put_u16(NetSchema.PROTOCOL_VERSION)
 	_w.put_string(player_name)
+	_w.put_bytes(identity)
 	send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
 
 func _on_connection_failed() -> void:
@@ -249,7 +432,7 @@ func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
 		return
 	var r := NetPacketReader.new(packet)
 	var type := r.get_u8()
-	if type >= NetSchema.Packet.GRAB and type <= NetSchema.Packet.COHOLD_RELEASE:
+	if NetSchema.is_entity_event(type):
 		var id := r.get_u16()
 		var e = registry.get_entity(id)
 		if e:
@@ -288,6 +471,10 @@ func _register_core_handlers() -> void:
 	register_handler(NetSchema.Packet.SNAPSHOT, _on_snapshot)
 	register_handler(NetSchema.Packet.LEVEL_CHANGE, _on_level_change)
 	register_handler(NetSchema.Packet.LEVEL_READY, _on_level_ready)
+	register_handler(NetSchema.Packet.READY, _on_ready_flag)
+	register_handler(NetSchema.Packet.PEER_LIST, _on_peer_list)
+	register_handler(NetSchema.Packet.KICKED, _on_kicked)
+	register_handler(NetSchema.Packet.EVENT, _on_event)
 
 func _on_hello(from: int, r: NetPacketReader) -> void:
 	if not is_host or not peers.has(from):
@@ -298,9 +485,22 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 		push_warning("netkit: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
 		_mp.multiplayer_peer.disconnect_peer(from)
 		return
+	var token := r.get_bytes() if r.remaining() >= 2 else PackedByteArray()
 	peers[from]["name"] = pname
 	peers[from]["state"] = PeerState.LOADING
 	peers[from]["joined"] = false
+	peers[from]["ready"] = false
+	# Same identity as an earlier peer that is gone: this is a reconnect.
+	var hex := token.hex_encode() if token.size() == 16 else "peer:%d" % from
+	if _identities.has(hex):
+		var prev: int = _identities[hex]["peer"]
+		if prev != from and not peers.has(prev):
+			peers[from]["rejoined_from"] = prev
+			_identities[hex]["peer"] = from
+		elif prev != from:
+			_identities["peer:%d" % from] = {"peer": from, "persist": {}}   # a second instance with the same token
+	else:
+		_identities[hex] = {"peer": from, "persist": {}}
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.WELCOME)
 	_w.put_u32(from)
@@ -417,9 +617,13 @@ func _on_level_ready(from: int, r: NetPacketReader) -> void:
 	peers[from]["state"] = PeerState.IN_GAME
 	if not peers[from].get("joined", false):
 		peers[from]["joined"] = true
+		if peers[from].has("rejoined_from"):
+			peer_rejoined.emit(from, int(peers[from]["rejoined_from"]))
 		peer_joined.emit(from)
 	else:
 		peer_level_ready.emit(from)
+	_broadcast_peer_list()
+	peers_changed.emit()
 	_check_level_barrier()
 
 func _check_level_barrier() -> void:
@@ -473,8 +677,8 @@ func despawn(id: int) -> void:
 		return
 	_dynamic.erase(id)
 	var e = registry.get_entity(id)
-	if e and is_instance_valid(e.body):
-		e.body.queue_free()
+	if e and is_instance_valid(e.node):
+		e.node.queue_free()
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.DESPAWN)
 	_w.put_u16(id)
@@ -540,14 +744,14 @@ func _on_despawn(from: int, r: NetPacketReader) -> void:
 	var id := r.get_u16()
 	_dynamic.erase(id)
 	var e = registry.get_entity(id)
-	if e and is_instance_valid(e.body):
-		e.body.queue_free()
+	if e and is_instance_valid(e.node):
+		e.node.queue_free()
 
 func _despawn_all_dynamic() -> void:
 	for id in _dynamic.keys():
 		var e = registry.get_entity(id)
-		if e and is_instance_valid(e.body):
-			e.body.queue_free()
+		if e and is_instance_valid(e.node):
+			e.node.queue_free()
 	_dynamic.clear()
 
 # ---------------------------------------------------------------- snapshots

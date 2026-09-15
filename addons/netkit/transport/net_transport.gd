@@ -41,6 +41,15 @@ func on_connected() -> void:
 func supports_invites() -> bool:
 	return false
 
+## Host: the session is dropping this peer; transports with their own membership (signaling
+## rooms, Steam lobbies) evict it there too.
+func kick(_id: int) -> void:
+	pass
+
+## One line about the network path for the HUD ("direct", "relayed", candidate counts...).
+func path_info() -> String:
+	return ""
+
 ## Human-readable connect target for the HUD and lobby UI.
 func describe() -> String:
 	return kind()

@@ -41,6 +41,27 @@ func describe() -> String:
 func supports_invites() -> bool:
 	return false
 
+func kick(id: int) -> void:
+	if _is_host:
+		signaling.send({"t": "kick", "peer": id})
+
+## What ICE had to work with. webrtc-native does not expose the selected pair, so with policy
+## "all" this reports the candidate types exchanged; "relay" means every packet is relayed.
+func path_info() -> String:
+	if ice_policy == "relay":
+		return "relayed (forced)"
+	var ids := ice_stats.keys()
+	if ids.is_empty():
+		return "negotiating"
+	var st: Dictionary = ice_stats[ids[0]]
+	var parts := []
+	for side in ["local", "remote"]:
+		var kinds := []
+		for k in st[side]:
+			kinds.append("%s%d" % [k, st[side][k]])
+		parts.append("%s %s" % [side, "/".join(kinds) if not kinds.is_empty() else "-"])
+	return "ice " + ", ".join(parts)
+
 func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = true

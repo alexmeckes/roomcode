@@ -55,6 +55,7 @@ func _ready() -> void:
 	if session:
 		session.session_started.connect(_on_session_started)
 		session.peer_joined.connect(_on_peer_joined)
+		session.peer_level_ready.connect(_on_peer_joined)
 		if session.active:
 			_on_session_started(session.is_host)
 

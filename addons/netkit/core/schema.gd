@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 4   # 4: peer ids are u32 on the wire (Godot peer ids are random 31-bit)
+const PROTOCOL_VERSION := 5   # 5: identity token in HELLO; peer list, kick, state, events
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -17,7 +17,9 @@ enum Packet {
 	PONG = 3,
 	HELLO = 4,       # client -> host: protocol version, name
 	WELCOME = 5,     # host -> client: your peer id, tick, level
-	READY = 6,       # client -> host: readiness state changed
+	READY = 6,       # client -> host: [u8 ready] lobby readiness
+	PEER_LIST = 7,   # host -> all: [u16 n]{[u32 id][string name][u8 ready][u8 state]}
+	KICKED = 8,      # host -> one: [string reason]; the peer leaves
 	SPAWN = 10,
 	DESPAWN = 11,
 	GRAB = 20,
@@ -33,14 +35,22 @@ enum Packet {
 	LEVEL_CHANGE = 30,   # host -> all: [u8 index][u16 generation]
 	LEVEL_READY = 31,    # client -> host: [u16 generation]
 	LATE_JOIN = 32,
+	STATE_SET = 34,     # authority -> host -> all: [u16 n]{[string key][bytes value]} (NetState)
+	STATE_REQUEST = 35, # client -> host: same body; applied if the host's validate callback allows
+	ANIM_TRIGGER = 36,  # owner -> host -> all: [string name] one-shot animation (NetAnimation)
+	EVENT = 39,         # named event: [u32 origin][u32 to][string name][bytes args]
 	VOICE = 40,
 }
+
+## Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
+static func is_entity_event(type: int) -> bool:
+	return (type >= Packet.GRAB and type <= Packet.COHOLD_RELEASE) or (type >= Packet.STATE_SET and type <= Packet.ANIM_TRIGGER)
 
 ## Prop snapshot entry subtypes (first byte of a PROP entry body).
 enum PropEntry { BODY = 0, COHOLD_TARGET = 1 }
 
 ## Entity kinds carried in snapshots.
-enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2 }
+enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2, STATE = 3 }
 
 ## Prop states. Mirrors section 8 of the research report.
 enum PropState { AT_REST = 0, SIMULATING = 1, HELD = 2, RELEASED = 3, CO_HELD = 4 }

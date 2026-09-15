@@ -12,6 +12,9 @@ func kind() -> String:
 func describe() -> String:
 	return "enet %s:%d" % [address, port]
 
+func path_info() -> String:
+	return "direct"
+
 ## Retransmit up to 5 times, declare the peer gone after 2-4 s of silence.
 const TIMEOUT_LIMIT := 5
 const TIMEOUT_MIN_MS := 2000
