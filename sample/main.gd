@@ -3,12 +3,17 @@ extends Node
 ## Args after "--": --host | --join[=address] [--transport=enet|webrtc] [--port=N] [--signal=ws://host:port]
 ##                 [--code=ROOM] [--code-file=path] [--ice=all|relay] [--lag=ms] [--jitter=ms] [--loss=0.05]
 ##                 [--name=str] [--bot=observer|grab_throw|...] [--log=path] [--exit-after=sec] [--world-bound=m]
+##                 [--kick-at=sec] (host kicks the first client) [--leave-at=sec] (this peer leaves)
 ## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
 
 @export var player_scene: PackedScene = preload("res://sample/player/player.tscn")
 @export var warehouse_scene: PackedScene = preload("res://sample/levels/warehouse.tscn")
 var _change_level_t := -1.0
 var _t := 0.0
+var _kick_at := -1.0
+var _leave_at := -1.0
+var _last_threw_from := 0
+var chat_log: Array[String] = []   ## what @rpc chat() delivered here (bots read it)
 
 var opts := {}
 var menu: Control
@@ -24,8 +29,15 @@ func _ready() -> void:
 	Net.load_level(0)
 	Net.spawnable_scenes = [player_scene]
 	Net.peer_joined.connect(_on_peer_joined)
+	Net.peer_rejoined.connect(func(id: int, prev: int): print("main: peer %d rejoined (was %d), score %d" % [id, prev, int(Net.persist(id).get("score", 0))]))
 	Net.level_ready.connect(_on_level_ready)
 	Net.session_ended.connect(_on_session_ended)
+	# Score: a client tells the host it threw; the host owns the scoreboard (NetState in the level)
+	# and keeps each identity's score in Net.persist so a reconnecting player gets it back.
+	Net.on_event("threw", _on_threw_event)
+	Net.event_received.connect(func(n: String, args: Array, from: int): if n == "threw": _last_threw_from = from)
+	_kick_at = float(opts.get("kick-at", -1.0))
+	_leave_at = float(opts.get("leave-at", -1.0))
 	_change_level_t = float(opts.get("change-level-at", -1.0))
 	if opts.has("ptt"):
 		$Voice.mode = NetVoice.Mode.PUSH_TO_TALK
@@ -148,20 +160,70 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _kick_at >= 0.0 and _t >= _kick_at and Net.is_host:
+		_kick_at = -1.0
+		for id in Net.peers:
+			if id != 1:
+				print("main: kicking %d" % id)
+				Net.kick(id, "kicked")
+				break
+	if _leave_at >= 0.0 and _t >= _leave_at and Net.active:
+		_leave_at = -1.0
+		print("main: leaving")
+		Net.leave("left")
 	if _change_level_t >= 0.0 and _t >= _change_level_t and Net.is_host:
 		_change_level_t = -1.0
 		print("main: changing level (reload)")
 		Net.change_level(0)
 
 func _spawn_slot(id: int) -> int:
-	# Slots by join order, never by peer id: random ids collide modulo the slot count and two
-	# capsules spawned inside each other cannot move (seen once in CI).
-	var keys := Net.peers.keys()
-	keys.sort()
-	return keys.find(id)
+	# A returning player keeps their slot; otherwise slots go by join order, never by peer id:
+	# random ids collide modulo the slot count and two capsules spawned inside each other cannot move.
+	var p := Net.persist(id)
+	if p.has("slot"):
+		return int(p["slot"])
+	var used := {}
+	for other in Net.peers:
+		if other != id and Net.persist(other).has("slot"):
+			used[int(Net.persist(other)["slot"])] = true
+	var slot := 0
+	while used.has(slot):
+		slot += 1
+	p["slot"] = slot
+	return slot
+
+func scoreboard() -> NetState:
+	return Net.level_root.get_node_or_null("Scoreboard/NetState") as NetState if Net.level_root else null
+
+## Host: a peer reports a throw. Trusting it is fine for a sample; a real game validates.
+func _on_threw_event(_prop_id: int) -> void:
+	if not Net.is_host:
+		return
+	var from := _last_threw_from
+	var sb := scoreboard()
+	if sb == null or from == 0:
+		return
+	var key := "score:%d" % from
+	var score := int(sb.get_value(key, 0)) + 1
+	sb.set_value(key, score)
+	Net.persist(from)["score"] = score
+
+## Godot's own @rpc keeps working next to netkit's replication (same SceneMultiplayer).
+@rpc("any_peer", "call_remote", "reliable")
+func chat(msg: String) -> void:
+	chat_log.append("%d: %s" % [multiplayer.get_remote_sender_id(), msg])
+	print("chat from %d: %s" % [multiplayer.get_remote_sender_id(), msg])
 
 func _on_peer_joined(id: int) -> void:
-	if Net.is_host and not Net._level_barrier_open:
+	if not Net.is_host:
+		return
+	# Scoreboard entry: restored from persist for a returning identity, else 0.
+	var sb := scoreboard()
+	if sb:
+		sb.set_value("score:%d" % id, int(Net.persist(id).get("score", 0)))
+		if Net.peers[id].has("rejoined_from"):
+			sb.erase("score:%d" % int(Net.peers[id]["rejoined_from"]))
+	if not Net._level_barrier_open:
 		Net.spawn(0, id, Net.level_root.spawn_point(_spawn_slot(id)))
 
 ## Host: the level barrier opened (everyone loaded). Spawn a player for every peer in the level.

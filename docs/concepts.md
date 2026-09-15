@@ -59,6 +59,49 @@ broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a 
 Client-authoritative. The owner sends position, yaw, pitch, velocity and flags each tick; remote
 copies interpolate. No prediction, by design: every friendslop hit ships this way.
 
+## Game state and events
+
+`NetState` is an entity like any other (static ids in the level, or dynamic under a spawned scene)
+holding a Dictionary. The authority (host, or the owner with `owner_authority`) applies a change
+locally and sends `STATE_SET` reliably; the host rebroadcasts an owner's change to everyone else.
+A non-authority's `set_value` goes out as `STATE_REQUEST`; the host runs `validate(from, key,
+value)` and, if allowed, sets it for real. Values are Godot Variants (`var_to_bytes`, no objects).
+Late joiners and peers finishing a level load get the full dictionary. `sync_properties` polls the
+parent's listed properties every tick on the authority and mirrors them on receivers.
+
+Named events (`Net.send_event`) carry a name and an Array of arguments in one reliable packet:
+`to = 0` reaches everyone including the sender, another id reaches that peer, and clients route
+through the host. Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
+
+## Animation, death, kill plane
+
+`NetAnimation` appends its bytes to the owner's player snapshot: 4 bytes for an AnimationPlayer
+(animation index into the sorted list, playing, speed) plus 2 bytes per float parameter of an
+AnimationTree. Remote copies ease floats toward the latest value. One-shots are reliable
+`ANIM_TRIGGER` events relayed by the host.
+
+Bit 7 of the player's flags byte is "dead". `kill()` and `respawn()` flip it on the owner; every
+peer emits `died` / `respawned`, so late joiners see it from the first snapshot. `NetSpectator`
+watches the local player for `died`, takes the camera, and follows living remote players.
+
+Anything outside `netkit/world_bound` (300 m by default; the sample's tests use 14.9) is brought
+back by its authority: a player teleports to its spawn point (`fell_out_of_world` first, so the
+grabber drops what it held), a host-simulated prop goes home at rest through the normal
+take-over and `REST` path, a client's thrown prop is handed back from its home pose.
+
+## Lobby, kick, reconnect
+
+The host broadcasts `PEER_LIST` (id, name, ready, state) whenever membership or a ready flag
+changes, to every peer that has been welcomed, so clients have the same `peers` dictionary as
+the host. `kick(id, reason)` sends `KICKED` first, tells the transport (the signaling room drops
+the socket), then disconnects half a second later; the client ends its session with that reason.
+
+`HELLO` carries a 16-byte identity. The host maps identities to peer ids and keeps a `persist`
+dictionary per identity. A reconnect with a known identity whose old peer is gone emits
+`peer_rejoined(new, old)` right before `peer_joined`, and `Net.persist(new)` is the same
+dictionary the game filled for the old id. A second instance with the same identity while the
+first is still connected is treated as a new player.
+
 ## Late join
 
 On `HELLO` the host replays every dynamic spawn to the newcomer, then each prop sends what a
@@ -98,6 +141,13 @@ The host encodes every entry once per tick and ranks entries per peer by accumul
 that fit under the 1200-byte cap go out; the rest carry their priority into the next tick. In a
 200-box scene with two players shoving through it, about a dozen entries per tick move and nothing
 is deferred; the cap only bites when far more than 40 things move at once.
+
+## Worker limits
+
+Rooms are capped (`/create?max=N`, default 8). Refusals arrive as a message on an accepted socket,
+`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited`, so the
+client can show why. Per-IP fixed windows (30 creates and 120 joins a minute) live in a `Limiter`
+Durable Object; a socket sending more than 60 messages a second or a message over 16 KB is kicked.
 
 ## Voice
 

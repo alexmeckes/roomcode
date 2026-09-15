@@ -28,10 +28,14 @@ var _shots_taken := 0
 func _ready() -> void:
 	if log_path != "":
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
+	Net.session_ended.connect(func(r: String): _write({"event": "session_ended", "reason": r, "t": snappedf(_t, 0.01)}))
+	Net.session_started.connect(func(h: bool): _write({"event": "session_started", "host": h, "t": snappedf(_t, 0.01)}))
+	Net.peer_rejoined.connect(func(id: int, prev: int): _write({"event": "peer_rejoined", "id": id, "prev": prev, "score": int(Net.persist(id).get("score", 0)), "t": snappedf(_t, 0.01)}))
+	Net.kicked.connect(func(r: String): _write({"event": "kicked", "reason": r, "t": snappedf(_t, 0.01)}))
 	# A level change frees every entity: restart the routine like game code would.
 	Net.level_loaded.connect(func(index: int):
 		_write({"event": "level_loaded", "index": index, "t": snappedf(_t, 0.01)})
-		if _phase != "wait":
+		if _phase != "wait" and mode != "rejoin":   # a rejoin reloads the level mid-routine on purpose
 			_set_phase("wait"))
 
 func _me() -> Node3D:
@@ -106,7 +110,7 @@ func _process(delta: float) -> void:
 		_hook_remote_triggers()
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats(), "alive": _alive(), "remote": _remote_info(), "spect": _spectating()})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats(), "alive": _alive(), "remote": _remote_info(), "spect": _spectating(), "chat": get_parent().chat_log.size(), "scores": _scores()})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -120,6 +124,8 @@ func _process(delta: float) -> void:
 			_cohold(delta)
 		"hazard":
 			_hazard(delta)
+		"rejoin":
+			_rejoin(delta)
 
 func _cohold(delta: float) -> void:
 	# Approach the heavy prop (target_id), request the co-carry, once confirmed walk +X for 3 s, let go.
@@ -391,6 +397,69 @@ func _hazard(delta: float) -> void:
 				_set_phase("done")
 		"done":
 			ctrl.bot_move = Vector2.ZERO
+
+func _scores() -> Dictionary:
+	var out := {}
+	var sb: NetState = get_parent().scoreboard()
+	if sb:
+		for k in sb.values:
+			if String(k).begins_with("score:"):
+				out[String(k).trim_prefix("score:")] = sb.values[k]
+	return out
+
+var _spawn_before := Vector3.ZERO
+var _my_id_before := 0
+
+func _score_of(peer: int) -> int:
+	var sb: NetState = get_parent().scoreboard()
+	return int(sb.get_value("score:%d" % peer, -1)) if sb else -1
+
+func _rejoin(delta: float) -> void:
+	# Chat over @rpc, score three throws through named events, leave, rejoin, and check the host
+	# restored the score and the spawn slot for the returning identity.
+	_phase_t += delta
+	var me := _me()
+	var main = get_parent()
+	match _phase:
+		"wait":
+			if Net.active and Net.local_id > 0 and me and _t > 2.0:
+				_spawn_before = me.global_position
+				_my_id_before = Net.local_id
+				main.chat.rpc_id(1, "hello from %d" % Net.local_id)
+				for i in 3:
+					Net.send_event("threw", [1], 1)
+				_set_phase("scored")
+		"scored":
+			if _score_of(_my_id_before) == 3:
+				_write({"event": "score_seen", "score": 3, "t": snappedf(_t, 0.01)})
+				_set_phase("leave")
+			elif _phase_t > 4.0:
+				_write({"event": "score_timeout", "score": _score_of(_my_id_before)})
+				_set_phase("leave")
+		"leave":
+			if _phase_t > 1.0:
+				Net.leave("left")
+				_set_phase("gone")
+		"gone":
+			if _phase_t > 2.0:
+				main._join()
+				_write({"event": "rejoining", "t": snappedf(_t, 0.01)})
+				_set_phase("back")
+		"back":
+			if Net.active and Net.local_id > 0 and Net.local_id != _my_id_before and me:
+				var restored := _score_of(Net.local_id)
+				var same_slot := Vector2(me.global_position.x, me.global_position.z).distance_to(Vector2(_spawn_before.x, _spawn_before.z)) < 0.75
+				_write({"event": "rejoined", "id": Net.local_id, "prev": _my_id_before, "score": restored, "same_slot": same_slot, "t": snappedf(_t, 0.01)})
+				if restored == 3:
+					main.chat.rpc_id(1, "back as %d" % Net.local_id)
+					_set_phase("done")
+				elif _phase_t > 6.0:
+					_set_phase("done")
+			elif _phase_t > 10.0:
+				_write({"event": "rejoin_timeout", "active": Net.active, "id": Net.local_id})
+				_set_phase("done")
+		"done":
+			pass
 
 func _take_screenshot(path: String) -> void:
 	await RenderingServer.frame_post_draw

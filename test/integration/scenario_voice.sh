@@ -13,7 +13,7 @@ BP=$!; wait $AP; wait $BP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/v_host.log test/out/v_a.log test/out/v_b.log | head -5
 python3 - <<'PY'
 import json, sys
-def rows(p): return [json.loads(l) for l in open(p) if '"t":' in l]
+def rows(p): return [json.loads(l) for l in open(p) if '"pos":' in l]
 h = rows("test/out/v_host.jsonl"); a = rows("test/out/v_a.jsonl"); b = rows("test/out/v_b.jsonl")
 tx = a[-1]["voice"][0]; hrx = h[-1]["voice"][1]; hrelay = h[-1]["voice"][2]; brx = b[-1]["voice"][1]
 hq = max(r["voice"][4] for r in h if r.get("voice")); bq = max(r["voice"][4] for r in b if r.get("voice"))

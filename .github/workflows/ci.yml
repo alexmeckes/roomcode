@@ -38,6 +38,12 @@ jobs:
         run: GODOT=godot timeout 120 test/integration/scenario_voice.sh
       - name: Scenario 200-prop stress
         run: GODOT=godot timeout 150 test/integration/scenario_stress.sh
+      - name: Scenario hazard (kill plane, death, spectator, animation sync)
+        run: GODOT=godot timeout 120 test/integration/scenario_hazard.sh
+      - name: Scenario rejoin (state, events, @rpc, identity)
+        run: GODOT=godot timeout 120 test/integration/scenario_rejoin.sh
+      - name: Scenario host quit and kick
+        run: GODOT=godot timeout 120 test/integration/scenario_hostquit.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

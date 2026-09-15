@@ -55,6 +55,11 @@ func set_value(key: String, value: Variant) -> void:
 	else:
 		session.send_entity_event(self, NetSchema.Packet.STATE_SET, _encode({key: value}), 1)
 
+## Remove a key everywhere (replicated as a null value; `changed` fires with null).
+func erase(key: String) -> void:
+	if values.has(key):
+		set_value(key, null)
+
 ## Ask the host to set a value. The host answers by replicating the change (or staying silent).
 func request(key: String, value: Variant) -> void:
 	if session == null or not session.active:
@@ -69,7 +74,12 @@ func _apply(key: String, value: Variant) -> bool:
 	var old: Variant = values.get(key)
 	if had and old == value:
 		return false
-	values[key] = value
+	if value == null:
+		if not had:
+			return false
+		values.erase(key)
+	else:
+		values[key] = value
 	if key in sync_properties and node:
 		node.set(key, value)
 		_sent[key] = value

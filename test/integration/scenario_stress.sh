@@ -12,7 +12,7 @@ CP=$!; wait $CP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/st_host.log test/out/st_client.log | head -5
 python3 - <<'PY'
 import json, sys
-def rows(p): return [json.loads(l) for l in open(p) if '"t":' in l]
+def rows(p): return [json.loads(l) for l in open(p) if '"pos":' in l]
 h = rows("test/out/st_host.jsonl"); c = rows("test/out/st_client.jsonl")
 walk = [r for r in h if 4.0 <= r["t"] <= 20.0]
 out = [r["out_bps"] for r in walk]; ent = [r["snap"][0] for r in walk]; dfr = [r["snap"][1] for r in walk]; pk = [r["snap"][2] for r in walk]

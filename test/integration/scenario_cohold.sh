@@ -13,7 +13,7 @@ grep -hE "SCRIPT ERROR" test/out/ch_host.log test/out/ch_a.log test/out/ch_b.log
 echo "A: $(grep -h event test/out/ch_a.jsonl | grep -v exit | tr '\n' ' ')"; echo "B: $(grep -h event test/out/ch_b.jsonl | grep -v exit | tr '\n' ' ')"
 python3 - <<'PY'
 import json, math, sys
-def rows(p): return [json.loads(l) for l in open(p) if '"t":' in l]
+def rows(p): return [json.loads(l) for l in open(p) if '"pos":' in l]
 h = rows("test/out/ch_host.jsonl"); a = rows("test/out/ch_a.jsonl"); b = rows("test/out/ch_b.jsonl")
 d = lambda p, q: math.sqrt(sum((x - y) ** 2 for x, y in zip(p, q)))
 max_holders = max(r.get("holders", 0) for r in h)

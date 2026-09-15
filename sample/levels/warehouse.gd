@@ -40,6 +40,11 @@ func _ready() -> void:
 	env.environment = e
 	add_child(env)
 	_spawn_props()
+	# Replicated scoreboard: keys "score:<peer id>". Added after the props so their static ids stay
+	# 1..N (the harness addresses props by id).
+	var sb := Node.new(); sb.name = "Scoreboard"
+	var st := NetState.new(); st.name = "NetState"; sb.add_child(st)
+	add_child(sb)
 
 ## Props in a grid on the +Z side of the room. Deterministic order gives identical static ids everywhere.
 func _spawn_props() -> void:

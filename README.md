@@ -5,13 +5,16 @@ a host-authoritative world, grabbable and throwable physics props that feel righ
 Pure GDScript. No binaries of its own.
 
 **Status (2026-09-14, day 2):** three transports behind one adapter (ENet with a lag simulator,
-WebRTC with a Cloudflare signaling Worker and room codes, Steam lobbies with invites via GodotSteam),
-the tick and snapshot layers with a per-peer priority accumulator, client-authoritative players that
-push props, the full prop state machine including two-player co-carry of heavy props, runtime level
-changes with a ready barrier, proximity voice with a radio channel (TwoVoIP), and a playable sample.
-Every piece except Steam is verified by headless multi-process scenarios that also run in CI.
-The Steam transport is written but untested end to end: it needs two Steam accounts on two machines,
-and the Steam client on the build machine kept exiting during development.
+WebRTC with a deployed Cloudflare signaling Worker, room codes and TURN, Steam lobbies with invites
+via GodotSteam), the tick and snapshot layers with a per-peer priority accumulator,
+client-authoritative players that push props, the full prop state machine including two-player
+co-carry of heavy props, replicated game state (`NetState`) and named events next to Godot's `@rpc`,
+animation sync, a kill plane, death and spectating, a lobby panel with ready flags and kick, reconnect
+with per-identity persistence, runtime level changes with a ready barrier, proximity voice with a
+radio channel (TwoVoIP), and a playable sample. Every piece except Steam is verified by headless
+multi-process scenarios that also run in CI, and the WebRTC path has been exercised across real
+networks. The Steam transport is written but untested end to end: it needs two Steam accounts on two
+machines, and the Steam client on the build machine kept exiting during development.
 
 ## Run the sample
 
@@ -83,6 +86,22 @@ Net.host(NetENetTransport.new(), {"port": 47000})      # or Net.join(NetENetTran
 `NetTransform` under any `Node3D` replicates host-driven movement (doors, platforms). Godot's own
 `@rpc` keeps working alongside.
 
+5. Game state: a `NetState` child under any node holds replicated key/values. The host (or the
+   owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other
+   peers' `set_value` becomes a request the host's `validate` callback can refuse. List parent
+   properties in `sync_properties` to mirror them with no code. `Net.send_event("name", [args])` and
+   `Net.on_event("name", callable)` are fire-and-forget named events with any arguments.
+6. Players: `NetAnimation` next to `NetPlayer` replicates an `AnimationPlayer` (current animation,
+   playing, speed) and listed `AnimationTree` parameters inside the player snapshot;
+   `trigger("throw")` fires one-shots everywhere. `NetPlayer.kill()` / `respawn()` stream an alive
+   flag; a `NetSpectator` node follows living players while you are dead. Anything that leaves
+   `netkit/world_bound` comes back: players to their spawn point, props to their starting pose.
+7. Lobby: `NetLobby` (a panel) and `NetHud` (an overlay) work with any scene. `Net.set_ready`,
+   `Net.kick(id)`, `Net.peers` and `peers_changed` are the data behind them.
+8. Reconnect: each player carries a 16-byte identity (`Net.load_identity()` persists it across
+   crashes). When it comes back the host emits `peer_rejoined(id, previous_id)`, and whatever the
+   game stored in `Net.persist(id)` (score, slot, loadout) is still there.
+
 ## Tests
 
 ```bash
@@ -96,7 +115,11 @@ test/integration/scenario_cohold.sh                # two clients carry one heavy
 test/integration/scenario_levelchange.sh           # host swaps the level mid-session
 test/integration/scenario_voice.sh                 # synthetic speech relayed host -> second client
 test/integration/scenario_stress.sh                # 200 boxes, two players shoving through them
-node infra/signaling/test/signaling.test.mjs       # the Worker alone
+test/integration/scenario_hazard.sh                # throw into a pit, fall out, die, spectate, respawn
+test/integration/scenario_rejoin.sh                # @rpc chat, scored events, leave, rejoin with score and slot
+test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
+test/integration/scenario_crossnet.sh              # a GitHub Actions runner joins from another network
+node infra/signaling/test/signaling.test.mjs       # the Worker alone (SIGNAL_BASE=wss://... for the live one)
 ```
 
 `LAG`, `LOSS` and `JITTER` environment variables parameterise the scenarios. The benchmark that
@@ -104,13 +127,14 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 
 ## Layout
 
-- `addons/netkit/core` session, tick clock, registry, packet writer/reader, wire schema
+- `addons/netkit/core` session (handshake, identity, peer list, kick, named events), tick clock, registry, packet writer/reader, wire schema, `NetState`
 - `addons/netkit/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
 - `addons/netkit/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
-- `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting
+- `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit
 - `addons/netkit/replication` snapshot buffer, `NetTransform`
 - `addons/netkit/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
-- `addons/netkit/player` `NetPlayer`
+- `addons/netkit/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
+- `addons/netkit/ui` `NetHud` overlay, `NetLobby` panel
 - `sample/` warehouse level, first-person player, HUD, harness and bots
 - `test/` unit, integration, bench
 
