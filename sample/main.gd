@@ -1,17 +1,15 @@
 extends Node
-## Sample entry point and dev harness.
-## Args after "--": --host | --join[=address] [--transport=enet|webrtc] [--port=N] [--signal=ws://host:port]
-##                 [--code=ROOM] [--code-file=path] [--ice=all|relay] [--lag=ms] [--jitter=ms] [--loss=0.05]
-##                 [--name=str] [--bot=observer|grab_throw|...] [--log=path] [--exit-after=sec] [--world-bound=m]
-##                 [--kick-at=sec] (host kicks the first client) [--leave-at=sec] (this peer leaves)
-## Feature tags "host" / "client" (editor: Debug > Customize Run Instances) do the same.
+## The sample game: a warehouse, first-person players who grab and throw boxes, a scoreboard, a
+## lobby, voice. Hosts or joins over ENet, WebRTC (room codes) or Steam (lobbies). Everything
+## test-related (command-line options, bots, timed kicks) lives in the Harness child node.
+##
+## `opts` is how the outside world configures this scene: the harness fills it from the command
+## line or URL, the menu fills it from its fields. Keys: host, join, transport, port, signal, code,
+## ice, lag, jitter, loss, name, no-lagsim. Feature tags "host" / "client" (editor: Debug >
+## Customize Run Instances) work too.
 
 @export var player_scene: PackedScene = preload("res://sample/player/player.tscn")
 @export var warehouse_scene: PackedScene = preload("res://sample/levels/warehouse.tscn")
-var _change_level_t := -1.0
-var _t := 0.0
-var _kick_at := -1.0
-var _leave_at := -1.0
 var _last_threw_from := 0
 var chat_log: Array[String] = []   ## what @rpc chat() delivered here (bots read it)
 
@@ -20,10 +18,7 @@ var menu: Control
 var lobby: NetLobby
 
 func _ready() -> void:
-	_parse_args()
 	_setup_input()
-	if opts.has("world-bound"):
-		ProjectSettings.set_setting("netkit/world_bound", float(opts["world-bound"]))
 	Net.level_container = $World
 	Net.levels = [warehouse_scene]
 	Net.load_level(0)
@@ -36,15 +31,6 @@ func _ready() -> void:
 	# and keeps each identity's score in Net.persist so a reconnecting player gets it back.
 	Net.on_event("threw", _on_threw_event)
 	Net.event_received.connect(func(n: String, args: Array, from: int): if n == "threw": _last_threw_from = from)
-	_kick_at = float(opts.get("kick-at", -1.0))
-	_leave_at = float(opts.get("leave-at", -1.0))
-	_change_level_t = float(opts.get("change-level-at", -1.0))
-	if opts.has("ptt"):
-		$Voice.mode = NetVoice.Mode.PUSH_TO_TALK
-	Net.debug_ping = opts.has("debug-ping")
-	Net.debug_dispatch = opts.has("debug-dispatch")
-	if opts.has("debug-ping"):
-		Net.session_started.connect(func(_h): if Net.transport and Net.transport.lag_sim: Net.transport.lag_sim.debug_counts = true)
 	# Lobby panel (Tab): members, ready flags, kick, and Start reloads the level for everyone.
 	lobby = NetLobby.new()
 	lobby.name = "Lobby"
@@ -53,15 +39,6 @@ func _ready() -> void:
 	lobby.start_pressed.connect(func(): if Net.is_host: Net.change_level(0); lobby.visible = false)
 	lobby.leave_pressed.connect(func(): Net.leave("left"); lobby.visible = false)
 	$HUD.add_child(lobby)
-	if opts.has("bot"):
-		var b := preload("res://sample/bot.gd").new()
-		b.name = "Bot"
-		b.mode = String(opts["bot"])
-		b.log_path = String(opts.get("log", ""))
-		b.exit_after = float(opts.get("exit-after", 0.0))
-		b.screenshot_path = String(opts.get("screenshot", ""))
-		b.screenshot_at = float(opts.get("screenshot-at", 4.0))
-		add_child(b)
 	# Steam invites: launched from the overlay (+connect_lobby <id>) or accepted while running.
 	var launch_lobby := NetSteamTransport.launch_lobby_from_args() if NetSteamTransport.is_available() else 0
 	if NetSteamTransport.is_available():
@@ -85,43 +62,20 @@ func _ready() -> void:
 	else:
 		_show_menu()
 
-func _parse_args() -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--"):
-			var kv := a.substr(2).split("=", true, 1)
-			opts[kv[0]] = kv[1] if kv.size() > 1 else true
-
 func _make_transport() -> NetTransport:
 	var kind := String(opts.get("transport", "enet"))
 	if kind == "steam":
 		if not NetSteamTransport.is_available():
 			push_error("Steam transport unavailable: install GodotSteam (tools/fetch_extensions.sh godotsteam) and run Steam")
-		var t := NetSteamTransport.new()
-		t.room_created.connect(func(code: String):
-			print("steam lobby: " + code)
-			var cf := String(opts.get("code-file", ""))
-			if cf != "":
-				var f := FileAccess.open(cf, FileAccess.WRITE)
-				if f:
-					f.store_string(code)
-					f.close())
-		return t
+		return NetSteamTransport.new()
 	if kind == "webrtc":
 		if not NetWebRTCTransport.is_available():
 			push_error("WebRTC transport unavailable: install the webrtc-native extension (tools/fetch_extensions.sh webrtc)")
-		var t := NetWebRTCTransport.new()
-		t.room_created.connect(func(code: String):
-			print("room code: " + code)
-			var cf := String(opts.get("code-file", ""))
-			if cf != "":
-				var f := FileAccess.open(cf, FileAccess.WRITE)
-				if f:
-					f.store_string(code)
-					f.close())
-		return t
+		return NetWebRTCTransport.new()
 	return NetENetTransport.new()
 
-func _lag_opts() -> Dictionary:
+## Transport options from `opts`; see NetOptions for the keys.
+func _options() -> Dictionary:
 	return {
 		"port": int(opts.get("port", NetENetTransport.DEFAULT_PORT)),
 		"signal_url": String(opts.get("signal", NetSchema.signal_url())),
@@ -135,13 +89,13 @@ func _lag_opts() -> Dictionary:
 
 func _host() -> void:
 	Net.player_name = String(opts.get("name", "host"))
-	var err := Net.host(_make_transport(), _lag_opts())
+	var err := Net.host(_make_transport(), _options())
 	if err != OK:
 		push_error("host failed: %d" % err)
 
 func _join() -> void:
 	Net.player_name = String(opts.get("name", "client"))
-	var o := _lag_opts()
+	var o := _options()
 	var j = opts.get("join", true)
 	o["address"] = String(j) if j is String else "127.0.0.1"
 	if o["code"] == "" and j is String and String(j).length() == 6 and not String(j).contains("."):
@@ -157,24 +111,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		lobby.visible = not lobby.visible
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if lobby.visible else Input.MOUSE_MODE_CAPTURED
-
-func _process(delta: float) -> void:
-	_t += delta
-	if _kick_at >= 0.0 and _t >= _kick_at and Net.is_host:
-		_kick_at = -1.0
-		for id in Net.peers:
-			if id != 1:
-				print("main: kicking %d" % id)
-				Net.kick(id, "kicked")
-				break
-	if _leave_at >= 0.0 and _t >= _leave_at and Net.active:
-		_leave_at = -1.0
-		print("main: leaving")
-		Net.leave("left")
-	if _change_level_t >= 0.0 and _t >= _change_level_t and Net.is_host:
-		_change_level_t = -1.0
-		print("main: changing level (reload)")
-		Net.change_level(0)
 
 func _spawn_slot(id: int) -> int:
 	# A returning player keeps their slot; otherwise slots go by join order, never by peer id:

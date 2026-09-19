@@ -10,3 +10,4 @@ addons/twovoip/
 addons/godotsteam/
 infra/signaling/node_modules/
 infra/signaling/.wrangler/
+build/

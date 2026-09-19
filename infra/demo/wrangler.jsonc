@@ -1,0 +1,8 @@
+{
+  // Static hosting for the web export of the sample (docs/web-demo.md). Export first:
+  //   godot --headless --path . --export-release Web build/web/index.html
+  // then: cd infra/demo && npx wrangler deploy
+  "name": "netkit-demo",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "../../build/web", "not_found_handling": "404-page" }
+}

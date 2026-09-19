@@ -69,9 +69,11 @@ on another network via the `remote-peer` workflow (needs `gh auth login`).
 
 ## Use it in your game
 
-`sample/minimal/minimal.gd` is the whole integration in about 60 lines: a level, one player scene,
-host or join. `docs/api.md` lists every public member; `AGENTS.md` is the map and the invariants
-for anyone (or any agent) working in the repo.
+`docs/getting-started.md` takes a fresh project to playing with a friend, by room code and by
+Steam. `sample/minimal/minimal.gd` is the whole integration in about 60 lines: a level, one player
+scene, host or join. `docs/api.md` lists every public member; `AGENTS.md` is the map and the
+invariants for anyone (or any agent) working in the repo. `docs/web-demo.md` exports the sample to
+a browser, where it joins the same WebRTC rooms as desktop builds.
 
 1. Copy `addons/netkit` into your project and enable the plugin. Add `Net` as an autoload
    pointing at `addons/netkit/net.gd` (the sample's `project.godot` shows the settings).
@@ -140,7 +142,7 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 - `addons/netkit/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
 - `addons/netkit/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
 - `addons/netkit/ui` `NetHud` overlay, `NetLobby` panel
-- `sample/` warehouse level, first-person player, HUD, harness and bots
+- `sample/` warehouse level, first-person player, HUD, `minimal/` (the 60-line integration), `harness/` (CLI and URL options, bots, timed actions for the tests)
 - `test/` unit, integration, bench
 
 See `docs/concepts.md` for how it works and `godot-multiplayer-research.md` for why.

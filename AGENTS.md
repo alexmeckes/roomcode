@@ -17,8 +17,10 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
   - `transport/` `NetTransport` adapter; ENet, WebRTC (+ `NetSignalingClient`), Steam, lag simulator.
   - `replication/` snapshot buffer, `NetTransform`. `physics/` prop state machine, grabber.
   - `player/` player, animation, spectator. `voice/` TwoVoIP voice. `ui/` HUD and lobby panel.
-- `sample/` warehouse level, first-person player, HUD, `main.gd` (menu + CLI harness), `bot.gd`
-  (scripted players for scenarios). `sample/minimal/` is the 60-line integration to copy from.
+- `sample/` warehouse level, first-person player, HUD, `main.gd` (the game: menu, hosting,
+  spawning, scoreboard, lobby). `sample/harness/harness.gd` is the first child of Main and fills
+  `Main.opts` from the command line or the URL query, adds `bot.gd` (scripted players for the
+  scenarios) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
 - `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`), its Node test,
   `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://netkit-signaling.alex-meckes.workers.dev`.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
@@ -35,6 +37,7 @@ godot --headless --path . -s test/run_tests.gd # unit
 test/run_all.sh                                # everything, with a table (about 6 minutes)
 test/integration/scenario_grab_throw.sh        # one scenario; LAG/LOSS/JITTER env vars
 cd infra/signaling && node test/signaling.test.mjs && npx wrangler deploy
+godot --headless --path . --export-release Web build/web/index.html && node tools/serve_web.mjs   # browser build (docs/web-demo.md)
 ```
 
 macOS has no `timeout`; scripts use `perl -e 'alarm shift; exec @ARGV' SECS cmd`. CI
