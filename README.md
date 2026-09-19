@@ -70,7 +70,7 @@ on another network via the `remote-peer` workflow (needs `gh auth login`).
 ## Use it in your game
 
 `sample/minimal/minimal.gd` is the whole integration in about 60 lines: a level, one player scene,
-host or join. `docs/api.md` lists every public member; `CLAUDE.md` is the map and the invariants
+host or join. `docs/api.md` lists every public member; `AGENTS.md` is the map and the invariants
 for anyone (or any agent) working in the repo.
 
 1. Copy `addons/netkit` into your project and enable the plugin. Add `Net` as an autoload
