@@ -24,6 +24,8 @@ jobs:
         run: timeout 180 godot --headless --path . -s test/run_tests.gd
       - name: Integration (in-process sessions)
         run: GODOT=godot timeout 180 test/run_integration.sh
+      - name: Minimal sample smoke (sample/minimal)
+        run: GODOT=godot timeout 60 test/integration/minimal_smoke.sh
       - name: Scenario grab/throw @ 200 ms, 10% loss
         run: LAG=200 LOSS=0.10 JITTER=30 GODOT=godot timeout 120 test/integration/scenario_grab_throw.sh
       - name: Scenario contest (late join, denied grab, holder crash)

@@ -69,6 +69,10 @@ on another network via the `remote-peer` workflow (needs `gh auth login`).
 
 ## Use it in your game
 
+`sample/minimal/minimal.gd` is the whole integration in about 60 lines: a level, one player scene,
+host or join. `docs/api.md` lists every public member; `CLAUDE.md` is the map and the invariants
+for anyone (or any agent) working in the repo.
+
 1. Copy `addons/netkit` into your project and enable the plugin. Add `Net` as an autoload
    pointing at `addons/netkit/net.gd` (the sample's `project.godot` shows the settings).
 2. Put a `NetProp` child under any `RigidBody3D` you want grabbable.
@@ -119,6 +123,7 @@ test/integration/scenario_hazard.sh                # throw into a pit, fall out,
 test/integration/scenario_rejoin.sh                # @rpc chat, scored events, leave, rejoin with score and slot
 test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
 test/integration/scenario_crossnet.sh              # a GitHub Actions runner joins from another network
+test/run_all.sh                                    # all of the above with a pass/fail table
 node infra/signaling/test/signaling.test.mjs       # the Worker alone (SIGNAL_BASE=wss://... for the live one)
 ```
 
@@ -127,7 +132,7 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 
 ## Layout
 
-- `addons/netkit/core` session (handshake, identity, peer list, kick, named events), tick clock, registry, packet writer/reader, wire schema, `NetState`
+- `addons/netkit/core` session in four layers under `core/session/` (lifecycle and peers, levels, entities and spawn, snapshots), tick clock, registry, packet writer/reader, wire schema, `NetState`, `NetOptions`
 - `addons/netkit/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
 - `addons/netkit/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
 - `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit

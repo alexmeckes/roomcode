@@ -9,9 +9,11 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
 - `addons/netkit/` the product. Entities are child nodes: `NetProp` under a RigidBody3D, `NetPlayer`
   + `NetGrabber` + `NetAnimation` under a CharacterBody3D, `NetState` under anything, `NetTransform`
   under a Node3D. `net.gd` is the `Net` autoload (a `NetSession`).
-  - `core/` session (handshake, peers, identity, kick, named events, levels, spawn, snapshots),
-    `NetTime` (30 Hz tick), `NetRegistry` (16-bit ids), packet writer/reader, `NetSchema` (wire
-    constants: bump `PROTOCOL_VERSION` when the wire changes), `NetState`, `NetOptions`.
+  - `core/` `NetSession` split into layers under `core/session/` (base: state, lifecycle, raw
+    channel, peers, identity, kick, named events, ping → levels → entities and spawn → snapshots;
+    `net_session.gd` is the top and registers handlers), `NetTime` (30 Hz tick), `NetRegistry`
+    (16-bit ids, static signature), packet writer/reader, `NetSchema` (wire constants: bump
+    `PROTOCOL_VERSION` when the wire changes), `NetState`, `NetOptions`.
   - `transport/` `NetTransport` adapter; ENet, WebRTC (+ `NetSignalingClient`), Steam, lag simulator.
   - `replication/` snapshot buffer, `NetTransform`. `physics/` prop state machine, grabber.
   - `player/` player, animation, spectator. `voice/` TwoVoIP voice. `ui/` HUD and lobby panel.
