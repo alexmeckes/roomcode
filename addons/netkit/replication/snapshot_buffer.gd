@@ -15,15 +15,19 @@ var _latest_arrival_usec := 0
 var _stream_tick := -1.0
 var tick_dt := 1.0 / 30.0   ## set by the owning entity from the session clock
 
+## Forget every sample (teleports, authority changes).
 func clear() -> void:
 	_ticks.clear(); _pos.clear(); _rot.clear(); _lin.clear(); _ang.clear()
 
+## Samples held.
 func size() -> int:
 	return _ticks.size()
 
+## Tick of the newest sample, or -1.
 func latest_tick() -> float:
 	return _ticks[-1] if _ticks.size() > 0 else -1.0
 
+## Newest sample as {pos, rot, vel, ang} or {}.
 func latest() -> Dictionary:
 	if _ticks.is_empty():
 		return {}

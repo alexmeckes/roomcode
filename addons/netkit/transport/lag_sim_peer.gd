@@ -37,6 +37,7 @@ func _init(p: MultiplayerPeer = null) -> void:
 	if p:
 		wrap_peer(p)
 
+## Wrap another MultiplayerPeer; every packet through it is delayed, jittered, dropped or duplicated per the settings.
 func wrap_peer(p: MultiplayerPeer) -> void:
 	inner = p
 	inner.peer_connected.connect(func(id: int): peer_connected.emit(id))

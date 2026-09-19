@@ -22,6 +22,7 @@ var _is_host := false
 var _opts := {}
 var _connected_signals := false
 
+## GodotSteam is installed and the Steam client is running.
 static func is_available() -> bool:
 	return Engine.has_singleton("Steam") and ClassDB.class_exists("SteamMultiplayerPeer")
 
@@ -47,22 +48,28 @@ static func launch_lobby_from_args() -> int:
 			return int(args[i + 1])
 	return 0
 
+## This user's SteamID64, or 0.
 static func local_steam_id() -> int:
 	return int(Engine.get_singleton("Steam").getSteamID()) if is_available() else 0
 
+## "steam".
 func kind() -> String:
 	return "steam"
 
+## "steam lobby ID".
 func describe() -> String:
 	return "steam lobby %d" % lobby_id if lobby_id != 0 else "steam (lobby...)"
 
+## Yes: invite_overlay().
 func supports_invites() -> bool:
 	return true
 
+## Open the Steam overlay's invite dialog for the current lobby.
 func invite_overlay() -> void:
 	if _steam and lobby_id != 0:
 		_steam.activateGameOverlayInviteDialog(lobby_id)
 
+## opts: lobby_type (friends only by default), max_peers (8), plus lag-sim keys. room_created(lobby id) fires when Steam answers.
 func host(opts: Dictionary = {}) -> Error:
 	if not ensure_init(int(opts.get("app_id", DEV_APP_ID))):
 		return ERR_UNAVAILABLE
@@ -77,6 +84,7 @@ func host(opts: Dictionary = {}) -> Error:
 	_steam.createLobby(lobby_type, max_members)
 	return OK
 
+## opts: code (lobby id as a string), plus lag-sim keys.
 func join(opts: Dictionary = {}) -> Error:
 	if not ensure_init(int(opts.get("app_id", DEV_APP_ID))):
 		return ERR_UNAVAILABLE
@@ -90,6 +98,7 @@ func join(opts: Dictionary = {}) -> Error:
 	_steam.joinLobby(lobby_id)
 	return OK
 
+## Leave the lobby and close the peer.
 func leave() -> void:
 	if _steam and lobby_id != 0:
 		_steam.leaveLobby(lobby_id)

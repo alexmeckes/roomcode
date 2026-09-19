@@ -58,6 +58,7 @@ func write(w: NetPacketWriter) -> void:
 				_:
 					w.put_s16(int(clampf(float(v), -32.0, 32.0) * 1000.0))
 
+## Apply a remote player's animation bytes (called by NetPlayer.read_snapshot).
 func read(r: NetPacketReader) -> void:
 	_resolve()
 	if player:

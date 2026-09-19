@@ -89,6 +89,7 @@ func _ensure_radio_bus() -> void:
 
 # ---------------------------------------------------------------- capture
 
+## Open the microphone (needs audio/driver/enable_input).
 func start_capture() -> void:
 	if not available or capturing:
 		return
@@ -98,14 +99,17 @@ func start_capture() -> void:
 		return
 	capturing = true
 
+## Close the microphone.
 func stop_capture() -> void:
 	if capturing:
 		AudioServer.set_input_device_active(false)
 	capturing = false
 
+## Silence a peer locally.
 func set_muted(peer: int, muted: bool) -> void:
 	_muted[peer] = muted
 
+## Is a peer muted locally?
 func is_muted(peer: int) -> bool:
 	return _muted.get(peer, false)
 
@@ -271,6 +275,7 @@ func _clear_outputs() -> void:
 	for peer in _outputs.keys():
 		_on_peer_left(peer)
 
+## Peer ids currently heard.
 func talkers() -> Array:
 	var out := []
 	for peer in _outputs:
@@ -278,6 +283,7 @@ func talkers() -> Array:
 			out.append(peer)
 	return out
 
+## Frames buffered for a peer (diagnostics).
 func queue_frames(peer: int) -> int:
 	if not _outputs.has(peer):
 		return 0

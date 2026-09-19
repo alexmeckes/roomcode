@@ -15,15 +15,19 @@ var lag_sim: NetLagSimPeer  ## non-null when this transport is wrapped for simul
 func poll() -> void:
 	pass
 
+## "enet", "webrtc" or "steam".
 func kind() -> String:
 	return "abstract"
 
+## Create the host-side MultiplayerPeer (or start creating it) from opts; see each transport for keys.
 func host(_opts: Dictionary = {}) -> Error:
 	return ERR_UNAVAILABLE
 
+## Create the client-side MultiplayerPeer from opts.
 func join(_opts: Dictionary = {}) -> Error:
 	return ERR_UNAVAILABLE
 
+## Close the peer.
 func leave() -> void:
 	if peer:
 		peer.close()
@@ -38,6 +42,7 @@ func on_peer_connected(_id: int) -> void:
 func on_connected() -> void:
 	pass
 
+## Has an invite UI (Steam overlay).
 func supports_invites() -> bool:
 	return false
 

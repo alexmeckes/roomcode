@@ -17,12 +17,17 @@ func _ready() -> void:
 	_body = get_parent() as Node3D
 	camera = _body.get_node_or_null(camera_path) as Camera3D
 	hand = _body.get_node_or_null(hand_path) as Node3D
+	if camera == null:
+		push_warning("netkit: NetGrabber on %s has no Camera3D at %s (set camera_path); aim_prop() will find nothing" % [_body.name, camera_path])
+	if hand == null:
+		push_warning("netkit: NetGrabber on %s has no hand at %s (set hand_path)" % [_body.name, hand_path])
 	# Let go when the player dies or falls out of the world; the prop then finds its own way home.
 	for c in _body.get_children():
 		if c is NetPlayer:
 			c.died.connect(drop)
 			c.fell_out_of_world.connect(drop)
 
+## The NetProp under the camera's crosshair within `reach`, or null.
 func aim_prop() -> NetProp:
 	if camera == null:
 		return null
@@ -44,6 +49,7 @@ func _check_held() -> void:
 	if held != null and not is_instance_valid(held):
 		held = null
 
+## Grab whatever aim_prop() finds. Returns true if a grab was applied (optimistically on clients).
 func try_grab() -> bool:
 	_check_held()
 	if held:
@@ -53,6 +59,7 @@ func try_grab() -> bool:
 		return false
 	return grab_prop(p)
 
+## Grab a specific prop (bots, interaction prompts). Heavy props become a co-carry.
 func grab_prop(p: NetProp) -> bool:
 	_check_held()
 	if held or p == null or not is_instance_valid(p):
@@ -69,6 +76,7 @@ func _on_held_state_changed(_new_state: int, _holder: int) -> void:
 		held.state_changed.disconnect(_on_held_state_changed)
 		held = null
 
+## Release with the body's velocity (also called on death and on falling out of the world).
 func drop() -> void:
 	_check_held()
 	if held == null:
@@ -76,6 +84,7 @@ func drop() -> void:
 	var v: Vector3 = _body.velocity if _body is CharacterBody3D else Vector3.ZERO
 	_release(v, Vector3.ZERO)
 
+## Release forward at `throw_speed` plus the body's velocity.
 func throw() -> void:
 	_check_held()
 	if held == null or camera == null:

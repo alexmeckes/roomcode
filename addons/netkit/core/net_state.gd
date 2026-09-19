@@ -21,6 +21,7 @@ var validate: Callable = Callable()
 var values := {}
 var _sent := {}
 
+## NetSchema.Kind.STATE.
 func kind() -> int:
 	return NetSchema.Kind.STATE
 
@@ -35,16 +36,21 @@ func _ready() -> void:
 		session.peer_level_ready.connect(_send_full)
 		session.time.ticked.connect(_on_tick)
 
+## May this peer write directly? Host by default; the owner when owner_authority is set.
 func has_authority() -> bool:
 	if session == null or not session.active:
 		return false
 	return session.local_id == owner_peer if owner_authority else session.is_host
 
+## Current value of a key, or `default` when unset.
 func get_value(key: String, default: Variant = null) -> Variant:
 	return values.get(key, default)
 
 ## Authority: apply and replicate. Anyone else: ask the host.
 func set_value(key: String, value: Variant) -> void:
+	if session == null or not session.active:
+		_apply(key, value)   # offline: local only, so single-player and editor previews still work
+		return
 	if not has_authority():
 		request(key, value)
 		return
@@ -113,6 +119,7 @@ func _send_full(peer: int) -> void:
 		return
 	session.send_entity_event(self, NetSchema.Packet.STATE_SET, _encode(values), peer)
 
+## STATE_SET from the authority (relayed by the host) or STATE_REQUEST from a peer.
 func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 	match type:
 		NetSchema.Packet.STATE_SET:
@@ -131,9 +138,11 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			for k in d:
 				_host_request(from, String(k), d[k])
 
+## Dynamic entities: the full dictionary rides along with the SPAWN packet.
 func write_spawn_state(w: NetPacketWriter) -> void:
 	w.put_bytes_raw(_encode(values))
 
+## Counterpart of write_spawn_state.
 func read_spawn_state(r: NetPacketReader) -> void:
 	_apply_many(_decode(r))
 

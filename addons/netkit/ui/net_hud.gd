@@ -35,6 +35,7 @@ func _process(delta: float) -> void:
 			voice = found[0]
 	label.text = "\n".join(lines())
 
+## The overlay's lines; override or set extra_lines to add yours.
 func lines() -> Array:
 	var s := _session
 	var out := []

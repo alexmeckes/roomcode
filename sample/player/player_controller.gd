@@ -21,6 +21,7 @@ var bot_jump := false
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
 func _ready() -> void:
+	ensure_actions()
 	_build_animations()
 	is_local = net.is_local_authority()
 	camera.current = is_local
@@ -88,6 +89,22 @@ func _physics_process(delta: float) -> void:
 		var want := "walk" if input.length() > 0.1 else "idle"
 		if anim.current_animation != want:
 			anim.play(want)
+
+## The input actions this controller uses, registered if the project does not define them, so the
+## scene works when copied into a fresh project.
+static func ensure_actions() -> void:
+	for pair in [["nk_forward", KEY_W], ["nk_back", KEY_S], ["nk_left", KEY_A], ["nk_right", KEY_D], ["nk_jump", KEY_SPACE], ["nk_sprint", KEY_SHIFT], ["nk_grab", KEY_E], ["nk_talk", KEY_V], ["nk_radio", KEY_R]]:
+		var action: String = pair[0]
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action)
+		var ev := InputEventKey.new()
+		ev.physical_keycode = pair[1]
+		InputMap.action_add_event(action, ev)
+	if not InputMap.has_action("nk_throw"):
+		InputMap.add_action("nk_throw")
+		var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("nk_throw", mb)
 
 ## Three animations built in code (no .tres to keep in sync): idle bob, walk bob, throw tilt.
 func _build_animations() -> void:

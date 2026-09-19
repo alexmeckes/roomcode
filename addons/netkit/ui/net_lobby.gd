@@ -52,6 +52,7 @@ func _process(delta: float) -> void:
 		_t = 0.0
 		refresh()
 
+## Rebuild the member list from the session (called automatically on peers_changed).
 func refresh() -> void:
 	if _session == null:
 		_session = NetSession.find_for(self)

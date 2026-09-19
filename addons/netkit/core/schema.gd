@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 5   # 5: identity token in HELLO; peer list, kick, state, events
+const PROTOCOL_VERSION := 6   # 6: static entity signature in WELCOME / LEVEL_CHANGE / LEVEL_READY
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic

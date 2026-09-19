@@ -6,12 +6,15 @@ const DEFAULT_PORT := 47000
 var address := "127.0.0.1"
 var port := DEFAULT_PORT
 
+## "enet".
 func kind() -> String:
 	return "enet"
 
+## "enet address:port".
 func describe() -> String:
 	return "enet %s:%d" % [address, port]
 
+## Always "direct".
 func path_info() -> String:
 	return "direct"
 
@@ -62,6 +65,7 @@ func peer_stats(id: int) -> Dictionary:
 		"counter": pp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_COUNTER),
 	}
 
+## Host: tune the new peer (timeouts, throttle) once the handshake is done.
 func on_peer_connected(id: int) -> void:
 	var e := _enet()
 	if e == null:
@@ -71,11 +75,13 @@ func on_peer_connected(id: int) -> void:
 		return
 	_tune(e.get_peer(id))
 
+## Client: tune the host peer.
 func on_connected() -> void:
 	var e := _enet()
 	if e:
 		_tune(e.get_peer(1))
 
+## opts: port (47000), max_peers (16), plus the lag-sim keys.
 func host(opts: Dictionary = {}) -> Error:
 	port = int(opts.get("port", DEFAULT_PORT))
 	var p := ENetMultiplayerPeer.new()
@@ -90,6 +96,7 @@ func host(opts: Dictionary = {}) -> Error:
 	peer = _wrap_with_lag_sim(p, opts)
 	return OK
 
+## opts: address (127.0.0.1), port, plus the lag-sim keys.
 func join(opts: Dictionary = {}) -> Error:
 	address = String(opts.get("address", "127.0.0.1"))
 	port = int(opts.get("port", DEFAULT_PORT))

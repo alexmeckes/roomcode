@@ -27,6 +27,7 @@ func _ready() -> void:
 		_session.peer_left.connect(func(id: int): if spectating and id == target_peer: next())
 		_session.session_ended.connect(func(_r): if spectating: exit())
 
+## Living remote players, by peer id.
 func candidates() -> Array[int]:
 	var out: Array[int] = []
 	if _session == null:
@@ -37,6 +38,7 @@ func candidates() -> Array[int]:
 	out.sort()
 	return out
 
+## Take the camera and follow the first living player.
 func enter() -> void:
 	if spectating:
 		return
@@ -45,6 +47,7 @@ func enter() -> void:
 	entered.emit()
 	_pick(0)
 
+## Give the camera back to the local player's Camera3D.
 func exit() -> void:
 	if not spectating:
 		return
@@ -57,9 +60,11 @@ func exit() -> void:
 			break
 	exited.emit()
 
+## Follow the next living player.
 func next() -> void:
 	_step(1)
 
+## Follow the previous living player.
 func prev() -> void:
 	_step(-1)
 

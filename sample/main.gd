@@ -286,19 +286,5 @@ func _show_menu() -> void:
 	$HUD.add_child(menu)
 
 func _setup_input() -> void:
-	_action("nk_forward", KEY_W); _action("nk_back", KEY_S)
-	_action("nk_left", KEY_A); _action("nk_right", KEY_D)
-	_action("nk_jump", KEY_SPACE); _action("nk_sprint", KEY_SHIFT); _action("nk_grab", KEY_E)
-	_action("nk_talk", KEY_V); _action("nk_radio", KEY_R)
-	if not InputMap.has_action("nk_throw"):
-		InputMap.add_action("nk_throw")
-		var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_LEFT
-		InputMap.action_add_event("nk_throw", mb)
-
-func _action(name: String, key: Key) -> void:
-	if InputMap.has_action(name):
-		return
-	InputMap.add_action(name)
-	var ev := InputEventKey.new()
-	ev.physical_keycode = key
-	InputMap.action_add_event(name, ev)
+	# The player controller registers its own actions; the voice keys live here.
+	preload("res://sample/player/player_controller.gd").ensure_actions()

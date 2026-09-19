@@ -46,6 +46,7 @@ var _last_interaction_ms := -100000
 
 signal state_changed(new_state: int, holder: int)
 
+## NetSchema.Kind.PROP.
 func kind() -> int:
 	return NetSchema.Kind.PROP
 
@@ -121,6 +122,7 @@ func _apply_state(pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3) -> 
 	PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_SLEEPING, false)
 	rb.global_transform = Transform3D(Basis(rot), pos)
 
+## This peer holds it alone (HELD with us as holder).
 func is_held_locally() -> bool:
 	return state == NetSchema.PropState.HELD and holder == session.local_id
 
@@ -132,6 +134,7 @@ func is_held_by(peer: int) -> bool:
 		return holders.has(peer)
 	return _local_cohold and peer == session.local_id
 
+## This peer simulates it right now (host, a holder, or the releaser during RELEASED).
 func is_authority_local() -> bool:
 	return authority_peer == session.local_id
 
@@ -310,6 +313,7 @@ func _host_take_over(st: Array, tell_releaser: int = 0) -> void:
 
 # ---------------------------------------------------------------- events
 
+## GRAB / GRAB_ACK / GRAB_DENIED / RELEASE / REST / RELEASE_END / HANDBACK / COHOLD_*; see the class doc.
 func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 	var event_tick := r.get_u32()
 	# Any event from the host resets the stream: snapshots older than it are stale and must not
@@ -455,6 +459,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			_visual_offset = (here - pos) if (here - pos).length() < 1.0 else Vector3.ZERO
 			state_changed.emit(state, holder)
 
+## Host: a holder or releaser dropped; take the prop back from the last known state.
 func on_peer_left(peer: int) -> void:
 	if session == null or not session.is_host:
 		return
@@ -474,6 +479,7 @@ func on_peer_left(peer: int) -> void:
 
 # ---------------------------------------------------------------- snapshots
 
+## Fast, recently touched and near the receiving peer's player ranks higher under the byte cap.
 func send_priority(to_peer: int) -> float:
 	var prio := 1.0 + minf(rb.linear_velocity.length(), 10.0) * 0.3
 	if Time.get_ticks_msec() - _last_interaction_ms < 3000:
@@ -483,14 +489,17 @@ func send_priority(to_peer: int) -> float:
 		prio /= 1.0 + rb.global_position.distance_to(p.body.global_position) / 10.0
 	return prio
 
+## Streams while host-simulated, co-held, or relaying a releaser.
 func should_send_from_host() -> bool:
 	return state == NetSchema.PropState.SIMULATING or state == NetSchema.PropState.CO_HELD or (state == NetSchema.PropState.RELEASED and not _latest_state.is_empty())
 
+## Streams while this peer is the releaser or a co-holder (hand target).
 func should_send_from_client() -> bool:
 	if _local_cohold and _hand:
 		return true
 	return state == NetSchema.PropState.RELEASED and is_authority_local()
 
+## [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B].
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	if not session.is_host and _local_cohold and _hand:
 		w.put_u8(NetSchema.PropEntry.COHOLD_TARGET)
@@ -502,6 +511,7 @@ func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	else:
 		w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity)
 
+## Host: releaser state or a holder's hand target. Client: the host's stream into the buffer.
 func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
 	var subtype := r.get_u8()
 	if session.is_host:

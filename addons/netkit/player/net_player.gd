@@ -23,34 +23,47 @@ var _latest := {}   # last state received from the owner (host relays this)
 var _flags := 0
 var _fall_cooldown := 0.0
 
+## NetSchema.Kind.PLAYER.
 func kind() -> int:
 	return NetSchema.Kind.PLAYER
 
 func _ready() -> void:
 	super()
 	head = body.get_node_or_null(head_path) as Node3D
+	if head == null:
+		push_warning("netkit: NetPlayer on %s has no head at %s; pitch will not replicate (set head_path)" % [body.name, head_path])
+	if body.get_node_or_null(hand_path) == null:
+		push_warning("netkit: NetPlayer on %s has no hand at %s; held props cannot attach (set hand_path)" % [body.name, hand_path])
+	if not (body is CharacterBody3D):
+		push_warning("netkit: NetPlayer expects a CharacterBody3D parent; %s is a %s" % [body.name, body.get_class()])
 	spawn_position = body.global_position
 	for c in body.get_children():
 		if c is NetAnimation:
 			anim = c
 			anim.remote = not is_local_authority()
 
+## The node props attach to while held (hand_path).
 func hand() -> Node3D:
 	return body.get_node_or_null(hand_path) as Node3D
 
+## Players always rank high under the byte cap.
 func send_priority(_to_peer: int) -> float:
 	return 4.0
 
+## The owner uploads every tick.
 func should_send_from_client() -> bool:
 	return is_local_authority()
 
+## The host relays every remote player and streams its own.
 func should_send_from_host() -> bool:
 	# The host relays remote players from their latest upload, and its own player from its body.
 	return is_local_authority() or not _latest.is_empty()
 
+## Game flags streamed every tick (bits 0..6; bit 7 is the dead flag).
 func set_flag(bit: int, on: bool) -> void:
 	_flags = (_flags | (1 << bit)) if on else (_flags & ~(1 << bit))
 
+## Read a streamed flag (remote copies: as last received).
 func get_flag(bit: int) -> bool:
 	return (_flags & (1 << bit)) != 0
 
@@ -90,6 +103,7 @@ func send_anim_trigger(name: String) -> void:
 	else:
 		session.send_entity_event(self, NetSchema.Packet.ANIM_TRIGGER, w.bytes(), 1)
 
+## ANIM_TRIGGER relay and apply.
 func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 	if type != NetSchema.Packet.ANIM_TRIGGER:
 		return
@@ -109,6 +123,7 @@ static func _out_of_bounds(p: Vector3) -> bool:
 	var b := NetSchema.world_bound()
 	return p.y < -b or absf(p.x) > b or absf(p.z) > b
 
+## [pos 6][yaw s16][pitch s16][vel 6][flags u8][animation bytes...].
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	if is_local_authority():
 		var vel: Vector3 = body.velocity if body is CharacterBody3D else Vector3.ZERO
@@ -129,6 +144,7 @@ func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 		if anim:
 			w.put_bytes_raw(_latest.get("anim", PackedByteArray()))
 
+## Remote copies buffer the pose; the host also keeps the raw bytes to relay.
 func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
 	if is_local_authority():
 		return

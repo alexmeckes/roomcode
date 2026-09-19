@@ -11,9 +11,11 @@ var _last_sent_rot := Quaternion.IDENTITY
 var _last_pos := Vector3.ZERO
 var _vel := Vector3.ZERO
 
+## NetSchema.Kind.TRANSFORM.
 func kind() -> int:
 	return NetSchema.Kind.TRANSFORM
 
+## Streams whenever the transform moved since the last tick.
 func should_send_from_host() -> bool:
 	if body == null:
 		return false
@@ -23,6 +25,7 @@ func should_send_from_host() -> bool:
 	var turned := body.global_basis.get_rotation_quaternion().angle_to(_last_sent_rot) > 0.001
 	return moved or turned
 
+## [pos 6][quat 7].
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	_last_sent_pos = body.global_position
 	_last_sent_rot = body.global_basis.get_rotation_quaternion()
@@ -30,6 +33,7 @@ func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	w.put_quat(_last_sent_rot)
 	w.put_vel(_vel)
 
+## Buffer the pose; _physics_process interpolates.
 func read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void:
 	var pos := r.get_pos()
 	var rot := r.get_quat()

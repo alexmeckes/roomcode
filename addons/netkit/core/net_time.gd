@@ -29,9 +29,11 @@ func _process(delta: float) -> void:
 	if guard == 4:
 		_acc = 0.0
 
+## Current tick with the fractional part since it started (for smooth interpolation).
 func tick_float() -> float:
 	return float(tick) + _acc / tick_dt
 
+## Milliseconds expressed in ticks at the configured tick rate.
 func ms_to_ticks(ms: float) -> float:
 	return ms / 1000.0 / tick_dt
 

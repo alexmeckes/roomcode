@@ -127,7 +127,16 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- lifecycle
 
-func host(t: NetTransport, opts: Dictionary = {}) -> Error:
+## Start hosting on a transport. `opts` is a Dictionary or a NetOptions (see NetOptions for every key:
+## port, max_peers, signal_url, ice_policy, latency_ms, jitter_ms, loss, lag_sim...). Returns the transport's
+## error. Async transports (WebRTC, Steam) become ready later: listen to session_started / transport.room_created.
+func host(t: NetTransport, opts = {}) -> Error:
+	opts = NetOptions.to_dictionary(opts)
+	if active:
+		push_error("netkit: host() while a session is active; call leave() first")
+		return ERR_ALREADY_IN_USE
+	if not levels.is_empty() and level_container == null:
+		push_error("netkit: `levels` is set but `level_container` is not; change_level would have nowhere to put the scene")
 	var err := t.host(opts)
 	if err != OK:
 		return err
@@ -143,7 +152,15 @@ func host(t: NetTransport, opts: Dictionary = {}) -> Error:
 	peer_joined.emit(1)
 	return OK
 
-func join(t: NetTransport, opts: Dictionary = {}) -> Error:
+## Join a host on a transport. `opts` as for host(), plus `address` (ENet), `code` (WebRTC room or Steam
+## lobby id). Returns the transport's error; connection failures arrive as session_ended(reason).
+func join(t: NetTransport, opts = {}) -> Error:
+	opts = NetOptions.to_dictionary(opts)
+	if active:
+		push_error("netkit: join() while a session is active; call leave() first")
+		return ERR_ALREADY_IN_USE
+	if not levels.is_empty() and level_container == null:
+		push_error("netkit: `levels` is set but `level_container` is not; the host's level cannot be loaded here")
 	var err := t.join(opts)
 	if err != OK:
 		return err
@@ -169,6 +186,7 @@ func _bind_peer() -> void:
 	_mp.multiplayer_peer = transport.peer
 	_peer_bound = true
 
+## Leave the session (host: ends it for everyone). Emits session_ended(reason) and despawns dynamic entities.
 func leave(reason: String = "left") -> void:
 	if not active:
 		return
@@ -208,7 +226,10 @@ func persist(peer: int) -> Dictionary:
 
 ## Host: tell a peer why, then drop it.
 func kick(id: int, reason: String = "kicked") -> void:
-	if not is_host or id == local_id or not peers.has(id):
+	if not is_host:
+		push_warning("netkit: only the host can kick")
+		return
+	if id == local_id or not peers.has(id):
 		return
 	_w.clear(); _w.put_u8(NetSchema.Packet.KICKED); _w.put_string(reason)
 	send(_w.bytes(), id, NetSchema.CH_EVENT, true)
@@ -230,9 +251,11 @@ func set_ready(ready: bool) -> void:
 		_w.clear(); _w.put_u8(NetSchema.Packet.READY); _w.put_u8(1 if ready else 0)
 		send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
 
+## Lobby ready flag of a peer, as last broadcast by the host.
 func is_ready(id: int) -> bool:
 	return bool(peers.get(id, {}).get("ready", false))
 
+## Every peer, host included, has set_ready(true).
 func all_ready() -> bool:
 	for id in peers:
 		if not peers[id].get("ready", false):
@@ -261,11 +284,13 @@ func send_event(name: String, args: Array = [], to: int = 0, reliable: bool = tr
 		if to == 0:
 			_deliver_event(name, args, local_id)
 
+## Handle a named event: `cb` is called with the event's arguments (see send_event).
 func on_event(name: String, cb: Callable) -> void:
 	if not _event_handlers.has(name):
 		_event_handlers[name] = []
 	_event_handlers[name].append(cb)
 
+## Remove an on_event handler.
 func off_event(name: String, cb: Callable) -> void:
 	if _event_handlers.has(name):
 		_event_handlers[name].erase(cb)
@@ -351,9 +376,11 @@ func _on_peer_list(from: int, r: NetPacketReader) -> void:
 			peers.erase(id)
 	peers_changed.emit()
 
+## PeerState of a peer, or -1 if unknown. Clients know other peers' states from PEER_LIST.
 func peer_state(id: int) -> int:
 	return peers.get(id, {}).get("state", -1)
 
+## Ids of every other peer that is IN_GAME (host: who gets snapshots and broadcasts).
 func in_game_peers() -> Array:
 	var out := []
 	for id in peers:
@@ -409,6 +436,8 @@ func _on_server_disconnected() -> void:
 
 # ---------------------------------------------------------------- raw channel
 
+## Raw packet to one peer on a channel (CH_SNAPSHOT, CH_EVENT, CH_VOICE). The first byte is the packet
+## type; see NetSchema.Packet. Game code normally uses send_event or NetState instead.
 func send(bytes: PackedByteArray, to: int, channel: int, reliable: bool) -> void:
 	if not active or not _peer_bound:
 		return
@@ -417,11 +446,13 @@ func send(bytes: PackedByteArray, to: int, channel: int, reliable: bool) -> void
 	_acc["out_b"] += bytes.size()
 	_acc["out_p"] += 1
 
+## send() to every IN_GAME peer except `except`.
 func broadcast_in_game(bytes: PackedByteArray, channel: int, reliable: bool, except: int = -1) -> void:
 	for id in in_game_peers():
 		if id != except:
 			send(bytes, id, channel, reliable)
 
+## Handle a raw packet type: `cb(from: int, r: NetPacketReader)`. Types below 100 are netkit's.
 func register_handler(type: int, cb: Callable) -> void:
 	_handlers[type] = cb
 
@@ -452,6 +483,7 @@ func send_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, t
 	w.put_bytes_raw(payload)
 	send(w.bytes(), to, NetSchema.CH_EVENT if reliable else NetSchema.CH_SNAPSHOT, reliable)
 
+## Entity-scoped reliable event to every IN_GAME peer except `except`; see send_entity_event.
 func broadcast_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, except: int = -1) -> void:
 	var w := NetPacketWriter.new()
 	w.put_u8(type)
@@ -507,6 +539,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	_w.put_u32(time.tick)
 	_w.put_u8(current_level if levels.size() > 0 else NO_LEVEL)
 	_w.put_u16(level_generation)
+	_w.put_u32(registry.static_signature())
 	send(_w.bytes(), from, NetSchema.CH_EVENT, true)
 	# The peer loads the level (or skips if none) and answers LEVEL_READY; then it gets spawns.
 
@@ -517,15 +550,26 @@ func _on_welcome(from: int, r: NetPacketReader) -> void:
 	time.tick = r.get_u32()
 	var index := r.get_u8()
 	var generation := r.get_u16()
+	var host_sig := r.get_u32() if r.remaining() >= 4 else 0
 	session_started.emit(false)
 	if index != NO_LEVEL and levels.size() > index:
 		_load_level_locally(index, generation)
+	_check_static_signature(host_sig)
 	_send_level_ready(generation)
+
+## Static entity ids only line up if every peer readies the same NetEntity nodes in the same order.
+## The host's signature comes with WELCOME and LEVEL_CHANGE; a mismatch here means a level differs
+## between builds, or a NetEntity was added before or after the others on one side only.
+func _check_static_signature(host_sig: int) -> void:
+	var mine := registry.static_signature()
+	if host_sig != 0 and mine != host_sig:
+		push_error("netkit: static entity order differs from the host (mine %08x, host %08x). Entities here: %s" % [mine, host_sig, registry.static_listing()])
 
 func _send_level_ready(generation: int) -> void:
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.LEVEL_READY)
 	_w.put_u16(generation)
+	_w.put_u32(registry.static_signature())
 	send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
 
 func _on_ping(from: int, r: NetPacketReader) -> void:
@@ -558,18 +602,26 @@ func _on_pong(from: int, r: NetPacketReader) -> void:
 
 ## Host: switch every peer to levels[index]. Peers load, report ready, then level_ready fires.
 func change_level(index: int) -> void:
-	if not is_host or index < 0 or index >= levels.size():
+	if not is_host:
+		push_warning("netkit: only the host changes levels")
+		return
+	if index < 0 or index >= levels.size():
+		push_error("netkit: change_level(%d) but `levels` has %d entries" % [index, levels.size()])
 		return
 	level_generation += 1
 	for id in peers:
 		if id != local_id:
 			peers[id]["state"] = PeerState.LOADING
+	_load_level_locally(index, level_generation)
+	var sig := registry.static_signature()
+	for id in peers:
+		if id != local_id:
 			_w.clear()
 			_w.put_u8(NetSchema.Packet.LEVEL_CHANGE)
 			_w.put_u8(index)
 			_w.put_u16(level_generation)
+			_w.put_u32(sig)
 			send(_w.bytes(), id, NetSchema.CH_EVENT, true)
-	_load_level_locally(index, level_generation)
 	_level_barrier_open = true
 	_level_barrier_t = 0.0
 	_check_level_barrier()
@@ -601,16 +653,21 @@ func _on_level_change(from: int, r: NetPacketReader) -> void:
 		return
 	var index := r.get_u8()
 	var generation := r.get_u16()
+	var host_sig := r.get_u32() if r.remaining() >= 4 else 0
 	if index < levels.size():
 		_load_level_locally(index, generation)
+	_check_static_signature(host_sig)
 	_send_level_ready(generation)
 
 func _on_level_ready(from: int, r: NetPacketReader) -> void:
 	if not is_host or not peers.has(from):
 		return
 	var generation := r.get_u16()
+	var peer_sig := r.get_u32() if r.remaining() >= 4 else 0
 	if generation != level_generation:
 		return  # stale: the peer answered an older change
+	if peer_sig != 0 and peer_sig != registry.static_signature():
+		push_error("netkit: peer %d (%s) readied a different set of static entities than the host (theirs %08x, ours %08x); ids will not line up. Host has: %s" % [from, peers[from].get("name", ""), peer_sig, registry.static_signature(), registry.static_listing()])
 	# Replay dynamic entities for a peer entering the level, then admit it.
 	for id in _dynamic:
 		send(_spawn_packet(id), from, NetSchema.CH_EVENT, true)
@@ -640,12 +697,15 @@ func _finish_level_barrier() -> void:
 
 # ---------------------------------------------------------------- entities
 
+## Called by NetEntity._ready. Static entities (net_id 0) get the next static id: the same on every peer
+## only if every peer readies the same entities in the same order. Dynamic ids come from spawn().
 func register_entity(e: NetEntity) -> void:
 	if e.net_id == 0:
 		e.net_id = registry.next_static_id()
 	registry.add(e.net_id, e)
 	entity_added.emit(e)
 
+## Called by NetEntity._exit_tree.
 func unregister_entity(e: NetEntity) -> void:
 	if registry.get_entity(e.net_id) == e:
 		registry.remove(e.net_id)
@@ -666,12 +726,16 @@ func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArra
 	if not is_host:
 		push_error("netkit: only the host spawns")
 		return null
+	if spawnable_scenes.is_empty():
+		push_error("netkit: spawn() but `spawnable_scenes` is empty; list your player/prop scenes there (the index is what goes on the wire)")
+		return null
 	var id := registry.alloc_dynamic_id()
 	var e := _instantiate(scene_index, id, owner, position, args)
 	_dynamic[id] = {"scene": scene_index, "owner": owner, "pos": position, "args": args}
 	broadcast_in_game(_spawn_packet(id), NetSchema.CH_EVENT, true)
 	return e
 
+## Host only. Frees a spawned entity's scene everywhere.
 func despawn(id: int) -> void:
 	if not is_host or not _dynamic.has(id):
 		return
@@ -705,7 +769,7 @@ func _instantiate(scene_index: int, id: int, owner: int, position: Vector3, args
 	var node := spawnable_scenes[scene_index].instantiate()
 	var e := _find_entity_child(node)
 	if e == null:
-		push_error("netkit: spawnable scene %d has no NetEntity child" % scene_index)
+		push_error("netkit: spawnable scene %d (%s) needs a NetEntity (NetPlayer, NetProp, NetState...) as a direct child of its root" % [scene_index, spawnable_scenes[scene_index].resource_path])
 		node.queue_free()
 		return null
 	e.net_id = id

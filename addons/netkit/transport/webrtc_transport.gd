@@ -29,18 +29,23 @@ var _opts := {}
 var ice_policy := "all"
 var ice_stats := {}  # remote peer id -> {"local": {type: count}, "remote": {type: count}}
 
+## webrtc-native is installed (or this is a web export).
 static func is_available() -> bool:
 	return OS.has_feature("web") or ClassDB.class_exists("WebRTCLibPeerConnection")
 
+## "webrtc".
 func kind() -> String:
 	return "webrtc"
 
+## "webrtc room CODE".
 func describe() -> String:
 	return "webrtc room %s" % room_code if room_code != "" else "webrtc (signaling...)"
 
+## No.
 func supports_invites() -> bool:
 	return false
 
+## Host: evict the peer from the signaling room too.
 func kick(id: int) -> void:
 	if _is_host:
 		signaling.send({"t": "kick", "peer": id})
@@ -62,6 +67,8 @@ func path_info() -> String:
 		parts.append("%s %s" % [side, "/".join(kinds) if not kinds.is_empty() else "-"])
 	return "ice " + ", ".join(parts)
 
+## opts: signal_url (project setting netkit/signal_url), ice_policy ("all"|"relay"), plus lag-sim keys.
+## room_created(code) fires once the Worker answers.
 func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = true
@@ -70,6 +77,7 @@ func host(opts: Dictionary = {}) -> Error:
 	_connect_signals()
 	return signaling.connect_create(signal_url)
 
+## opts: code (6 characters), signal_url, ice_policy, plus lag-sim keys.
 func join(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = false
@@ -81,9 +89,11 @@ func join(opts: Dictionary = {}) -> Error:
 	_connect_signals()
 	return signaling.connect_join(signal_url, room_code)
 
+## Pumps the signaling WebSocket; the session calls this every frame.
 func poll() -> void:
 	signaling.poll()
 
+## Close signaling and every peer connection.
 func leave() -> void:
 	signaling.close()
 	for c in _conns.values():

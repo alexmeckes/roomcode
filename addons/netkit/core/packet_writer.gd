@@ -7,27 +7,35 @@ var _buf := StreamPeerBuffer.new()
 func _init() -> void:
 	_buf.big_endian = false
 
+## Start a new packet.
 func clear() -> void:
 	_buf.clear()
 
+## Bytes written so far.
 func size() -> int:
 	return _buf.get_size()
 
+## The packet.
 func bytes() -> PackedByteArray:
 	return _buf.data_array
 
+## Unsigned 8-bit.
 func put_u8(v: int) -> void:
 	_buf.put_u8(v)
 
+## Unsigned 16-bit little-endian.
 func put_u16(v: int) -> void:
 	_buf.put_u16(v)
 
+## Signed 16-bit (clamped).
 func put_s16(v: int) -> void:
 	_buf.put_16(v)
 
+## Unsigned 32-bit.
 func put_u32(v: int) -> void:
 	_buf.put_u32(v)
 
+## 32-bit float.
 func put_f32(v: float) -> void:
 	_buf.put_float(v)
 

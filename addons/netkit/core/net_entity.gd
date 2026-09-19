@@ -15,6 +15,8 @@ func _ready() -> void:
 	node = get_parent()
 	body = node as Node3D
 	session = NetSession.find_for(self)
+	if session == null:
+		push_error("netkit: %s under %s found no session. Add NetSession as an autoload named \"Net\" (addons/netkit/net.gd) or as an ancestor." % [get_class(), get_path()])
 	if session:
 		buffer.tick_dt = session.time.tick_dt
 		session.register_entity(self)
@@ -24,12 +26,15 @@ func _exit_tree() -> void:
 		session.unregister_entity(self)
 		session = null
 
+## NetSchema.Kind of this entity (what the snapshot entry header carries).
 func kind() -> int:
 	return -1
 
+## Spawned by the host at runtime (id >= NetRegistry.DYNAMIC_BASE) rather than placed in the level.
 func is_dynamic() -> bool:
 	return net_id >= NetRegistry.DYNAMIC_BASE
 
+## This peer owns the entity: it writes snapshots and may call owner-only methods.
 func is_local_authority() -> bool:
 	return session != null and session.local_id == owner_peer
 
@@ -66,5 +71,6 @@ func on_peer_left(_peer: int) -> void:
 func write_spawn_state(_w: NetPacketWriter) -> void:
 	pass
 
+## Counterpart of write_spawn_state on the receiving peer.
 func read_spawn_state(_r: NetPacketReader) -> void:
 	pass
