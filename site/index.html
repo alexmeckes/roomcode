@@ -79,11 +79,11 @@
 
   <div class="hero">
     <div>
-      <h1>Co-op networking for Godot that makes <em>throwing things at your friends</em> feel right.</h1>
-      <p class="lede">Grab, carry, throw, and co-carry physics props at 200 ms without the jitter. Room codes or Steam invites from the same build. Proximity voice. Pure GDScript, MIT.</p>
+      <h1>Co-op netcode for Godot that makes <em>throwing things at your friends</em> feel right.</h1>
+      <p class="lede">Physics props that feel right at 200 ms. Room codes or Steam invites from one build. Proximity voice. Pure GDScript, MIT.</p>
       <div class="cta">
-        <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo in your browser</a>
-        <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started in 30 minutes</a>
+        <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo</a>
+        <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started</a>
       </div>
     </div>
     <div class="demo">
@@ -93,17 +93,17 @@
         <div class="box" style="left:62%;top:34%;transform:rotate(18deg)"></div>
         <div class="cap" style="left:10%;top:44%"></div><div class="cap" style="left:78%;top:46%"></div>
       </div>
-      <div class="caption"><span>Host from a browser tab, join from a Godot build.</span><code>room code: HDVTMU</code></div>
+      <div class="caption"><span>Browser host, Godot client.</span><code>room code: HDVTMU</code></div>
     </div>
   </div>
 
   <section id="how">
     <h2>What you get</h2>
-    <p class="sub">Everything a 2 to 8 player co-op game needs, as child nodes you drop into your scenes.</p>
+    <p class="sub">Everything a 2–8 player co-op game needs, as nodes you drop into your scenes.</p>
     <div class="grid3">
-      <div class="card"><h3>Props that feel right</h3><p>Grab is instant on your screen, a throw lands within centimetres of where you saw it, two players carry a heavy box together. Tested at 300 ms with packet loss.</p></div>
-      <div class="card"><h3>Three transports, one build</h3><p>Steam lobbies with overlay invites. Room codes over WebRTC for itch and the browser, with TURN fallback. ENet for LAN and CI.</p></div>
-      <div class="card"><h3>The rest of the game</h3><p>Replicated state and events, animation sync, death and spectating, a lobby with ready flags and kick, proximity voice with a radio channel, reconnect that keeps your score.</p></div>
+      <div class="card"><h3>Props that feel right</h3><p>Instant grabs. Throws land where you saw them. Two players carry one heavy box. Tested at 300 ms with packet loss.</p></div>
+      <div class="card"><h3>Three transports, one build</h3><p>Steam lobbies with overlay invites. Room codes over WebRTC for itch and the browser, TURN fallback included. ENet for LAN.</p></div>
+      <div class="card"><h3>The rest of the game</h3><p>Replicated state and events, animation sync, death and spectating, a lobby with ready and kick, proximity voice with a radio, reconnects that keep your score.</p></div>
     </div>
   </section>
 
@@ -111,8 +111,8 @@
     <div class="two">
       <div>
         <h2>Hosting is four lines</h2>
-        <p class="sub">The host is one of the players. No servers to run for LAN or Steam; for room codes, a Cloudflare Worker you can self-host or let us run.</p>
-        <p class="sub">Every feature ships with a headless multi-process test: grab and throw under lag, contested grabs, co-carry, level changes, voice relay, 200 props, kill plane, host quitting, reconnects, and a run through a real second network.</p>
+        <p class="sub">The host is one of the players. LAN and Steam need no servers. Room codes need one Cloudflare Worker: self-host it, or use ours.</p>
+        <p class="sub">Every feature has a headless multi-process test, from throws under lag to host quits and reconnects, plus a run across a real second network.</p>
       </div>
 <pre><span class="c"># your main scene</span>
 Roomcode.level_root = $Level
@@ -131,23 +131,23 @@ Roomcode.transport.invite_overlay()</pre>
 
   <section id="pricing">
     <h2>Pricing</h2>
-    <p class="sub">The addon is free and complete. You pay only for Roomcode Cloud, the hosted room-code signaling and relay, and only once your game is actually being played. A session-hour is one room with two or more players connected, for an hour.</p>
+    <p class="sub">The addon is free and complete. Roomcode Cloud, the hosted room-code service, is the only thing that costs money, and only once people are playing. A session-hour is one room with two or more players for an hour.</p>
     <table>
       <thead><tr><th>Free</th><th>Indie</th><th>Volume</th></tr></thead>
       <tbody>
         <tr><td class="price">$0</td><td class="price">$19 <small>/ month</small></td><td class="price">usage</td></tr>
         <tr><td>1,000 session-hours a month</td><td>10,000 session-hours a month</td><td>$0.005 per session-hour, falling to $0.002 and then $0.001 with volume</td></tr>
         <tr><td>50 GB relayed traffic</td><td>500 GB relayed traffic</td><td>0.05 GB per session-hour, then $0.08 / GB</td></tr>
-        <tr><td colspan="3">No concurrent-player caps. Up to 64 per room. ENet and Steam sessions never touch the service and are never counted. Self-hosting the Worker is unlimited and free.</td></tr>
+        <tr><td colspan="3">No player caps. 64 per room. ENet and Steam sessions are never counted. Self-hosting is free and unlimited.</td></tr>
       </tbody>
     </table>
-    <p class="sub" style="margin-top:18px">A small launch (a hundred one-hour sessions a day) is about 3,000 session-hours: $19. A game with 200 players online around the clock is about $150. Most sessions connect directly and cost nothing to relay, which is why this stays cheap as you grow.</p>
+    <p class="sub" style="margin-top:18px">A small launch, a hundred sessions a day, is about 3,000 session-hours: $19. Two hundred players online around the clock: about $150. Most sessions connect directly and cost nothing to relay, so it stays cheap as you grow.</p>
     <div class="promise">
       <strong>The promise</strong>
       <ul>
-        <li>The addon is MIT, forever. No feature is held back from the free version.</li>
-        <li>The signaling Worker is open source. Deploy it to your own Cloudflare account in two commands; no limits, nothing owed.</li>
-        <li>Pro features (host migration, console transports, the lobby kit, priority support) will be paid, and will never appear in the free repo as paywalled stubs.</li>
+        <li>The addon is MIT, forever. Nothing is held back.</li>
+        <li>The Worker is open source. Two commands deploy it to your own Cloudflare account. No limits, nothing owed.</li>
+        <li>Pro features (host migration, consoles, the lobby kit, priority support) will be paid, and will never show up in the free repo as paywalled stubs.</li>
       </ul>
     </div>
   </section>
@@ -155,10 +155,10 @@ Roomcode.transport.invite_overlay()</pre>
   <section class="faq">
     <h2>Questions</h2>
     <dl>
-      <dt>Which Godot?</dt><dd>4.7 or newer. Pure GDScript; the optional extensions (webrtc-native for desktop WebRTC, GodotSteam, TwoVoIP for voice) are detected at runtime, and the addon works without them.</dd>
+      <dt>Which Godot?</dt><dd>4.7 or newer. Pure GDScript. Optional extensions (webrtc-native, GodotSteam, TwoVoIP) are detected at runtime; the addon runs without them.</dd>
       <dt>Does it work in a browser?</dt><dd>Yes. The web export uses the browser's WebRTC and joins the same rooms as desktop builds. Voice and Steam are desktop only.</dd>
-      <dt>Is it server-authoritative?</dt><dd>Host-authoritative, like Lethal Company, Content Warning and R.E.P.O. One player's machine is the host; props are simulated there except while held or just thrown, when the holder's view is the truth so it never feels laggy in your own hands.</dd>
-      <dt>Can I self-host the room-code service?</dt><dd>Yes, that's the same Worker we run. <code>npx wrangler deploy</code>, then point one project setting at it.</dd>
+      <dt>Is it server-authoritative?</dt><dd>Host-authoritative, like Lethal Company and R.E.P.O.: one player's machine is the host. Props are simulated there except while held or just thrown, when the holder's view is the truth, so nothing lags in your own hands.</dd>
+      <dt>Can I self-host the room-code service?</dt><dd>Yes, it's the same Worker we run. <code>npx wrangler deploy</code>, then point one project setting at it.</dd>
       <dt>Where is the code?</dt><dd><a href="https://github.com/alexmeckes/roomcode">github.com/alexmeckes/roomcode</a>. Issues and pull requests welcome.</dd>
     </dl>
   </section>
