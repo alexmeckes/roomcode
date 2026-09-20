@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roomcode</title>
+<meta name="description" content="Co-op networking for Godot 4 that makes throwing things at your friends feel right. Steam invites, room codes, browser play. MIT addon, hosted relay with a free tier.">
+<meta property="og:title" content="Roomcode: co-op networking for Godot">
+<meta property="og:description" content="Physics props that feel right at 200 ms, room codes or Steam invites from one build, proximity voice. MIT.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23f2b33d'/><rect x='24' y='30' width='52' height='40' rx='6' fill='%231b1a17'/></svg>">
+<style>
+  :root {
+    --bg: #14130f; --bg-2: #1c1b16; --bg-3: #24221b; --line: #33301f;
+    --text: #efe9d8; --muted: #a79f88; --accent: #f2b33d; --accent-ink: #1b1a17; --good: #8fd3a0;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2px; color: var(--text); }
+  .brand i { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: inline-block; position: relative; }
+  .brand i::after { content: ""; position: absolute; left: 6px; top: 8px; width: 14px; height: 10px; border-radius: 2px; background: var(--accent-ink); }
+  nav a { color: var(--muted); margin-left: 22px; font-size: 15px; } nav a:hover { color: var(--text); text-decoration: none; }
+  .hero { padding: 56px 0 40px; display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
+  h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -.5px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lede { font-size: 19px; color: var(--muted); margin: 0 0 26px; max-width: 34em; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .btn { display: inline-block; padding: 12px 18px; border-radius: 10px; font-weight: 600; border: 1px solid var(--line); color: var(--text); background: var(--bg-2); }
+  .btn:hover { text-decoration: none; border-color: #4a4630; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .demo { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .demo .screen { aspect-ratio: 16 / 10; border-radius: 8px; background: linear-gradient(180deg, #8ea3c4 0 48%, #5a5d66 48% 52%, #6e6f78 52%); position: relative; overflow: hidden; }
+  .demo .box { position: absolute; width: 9%; aspect-ratio: 1; background: #d9b24a; border-radius: 2px; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
+  .demo .cap { position: absolute; width: 8%; aspect-ratio: 1 / 2.1; background: #d1673a; border-radius: 40% 40% 40% 40% / 30% 30% 30% 30%; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
+  .demo .caption { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .demo code { font-family: var(--mono); background: var(--bg-3); padding: 3px 8px; border-radius: 6px; color: var(--text); }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.3px; }
+  .sub { color: var(--muted); margin: 0 0 26px; max-width: 46em; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; } .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  pre { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; overflow: auto; font: 14px/1.5 var(--mono); margin: 0; }
+  pre .c { color: var(--muted); } pre .k { color: var(--accent); } pre .s { color: var(--good); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
+  td.price { font-size: 22px; font-weight: 700; } td.price small { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .promise { background: var(--bg-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 18px 22px; }
+  .promise ul { margin: 8px 0 0; padding-left: 20px; } .promise li { margin: 6px 0; }
+  .faq dt { font-weight: 600; margin-top: 16px; } .faq dd { margin: 4px 0 0; color: var(--muted); }
+  footer { padding: 30px 0 50px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .pill { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--bg-3); color: var(--muted); margin-left: 8px; vertical-align: middle; }
+  @media (max-width: 800px) {
+    .hero, .two, .grid3 { grid-template-columns: 1fr; }
+    nav a { margin-left: 14px; } nav a.hide { display: none; }
+    .hero { padding-top: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/"><i></i> Roomcode</a>
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a class="hide" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Docs</a>
+      <a href="https://github.com/alexmeckes/roomcode">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Co-op networking for Godot that makes <em>throwing things at your friends</em> feel right.</h1>
+      <p class="lede">Grab, carry, throw, and co-carry physics props at 200 ms without the jitter. Room codes or Steam invites from the same build. Proximity voice. Pure GDScript, MIT.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo in your browser</a>
+        <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started in 30 minutes</a>
+      </div>
+    </div>
+    <div class="demo">
+      <div class="screen" aria-hidden="true">
+        <div class="box" style="left:22%;top:58%"></div><div class="box" style="left:33%;top:58%"></div><div class="box" style="left:44%;top:58%"></div>
+        <div class="box" style="left:27%;top:66%"></div><div class="box" style="left:38%;top:66%"></div>
+        <div class="box" style="left:62%;top:34%;transform:rotate(18deg)"></div>
+        <div class="cap" style="left:10%;top:44%"></div><div class="cap" style="left:78%;top:46%"></div>
+      </div>
+      <div class="caption"><span>Host from a browser tab, join from a Godot build.</span><code>room code: HDVTMU</code></div>
+    </div>
+  </div>
+
+  <section id="how">
+    <h2>What you get</h2>
+    <p class="sub">Everything a 2 to 8 player co-op game needs, as child nodes you drop into your scenes.</p>
+    <div class="grid3">
+      <div class="card"><h3>Props that feel right</h3><p>Grab is instant on your screen, a throw lands within centimetres of where you saw it, two players carry a heavy box together. Tested at 300 ms with packet loss.</p></div>
+      <div class="card"><h3>Three transports, one build</h3><p>Steam lobbies with overlay invites. Room codes over WebRTC for itch and the browser, with TURN fallback. ENet for LAN and CI.</p></div>
+      <div class="card"><h3>The rest of the game</h3><p>Replicated state and events, animation sync, death and spectating, a lobby with ready flags and kick, proximity voice with a radio channel, reconnect that keeps your score.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="two">
+      <div>
+        <h2>Hosting is four lines</h2>
+        <p class="sub">The host is one of the players. No servers to run for LAN or Steam; for room codes, a Cloudflare Worker you can self-host or let us run.</p>
+        <p class="sub">Every feature ships with a headless multi-process test: grab and throw under lag, contested grabs, co-carry, level changes, voice relay, 200 props, kill plane, host quitting, reconnects, and a run through a real second network.</p>
+      </div>
+<pre><span class="c"># your main scene</span>
+Roomcode.level_root = $Level
+Roomcode.spawnable_scenes = [PLAYER]
+Roomcode.peer_joined.connect(<span class="k">func</span>(id):
+    <span class="k">if</span> Roomcode.is_host: Roomcode.spawn(0, id, spawn_point(id)))
+
+Roomcode.host(NetWebRTCTransport.new())        <span class="c"># prints a room code</span>
+Roomcode.join(NetWebRTCTransport.new(), {<span class="s">"code"</span>: <span class="s">"HDVTMU"</span>})
+
+<span class="c"># or, on Steam</span>
+Roomcode.host(NetSteamTransport.new())
+Roomcode.transport.invite_overlay()</pre>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <h2>Pricing</h2>
+    <p class="sub">The addon is free and complete. You pay only for Roomcode Cloud, the hosted room-code signaling and relay, and only once your game is actually being played. A session-hour is one room with two or more players connected, for an hour.</p>
+    <table>
+      <thead><tr><th>Free</th><th>Indie</th><th>Volume</th></tr></thead>
+      <tbody>
+        <tr><td class="price">$0</td><td class="price">$19 <small>/ month</small></td><td class="price">usage</td></tr>
+        <tr><td>1,000 session-hours a month</td><td>10,000 session-hours a month</td><td>$0.005 per session-hour, falling to $0.002 and then $0.001 with volume</td></tr>
+        <tr><td>50 GB relayed traffic</td><td>500 GB relayed traffic</td><td>0.05 GB per session-hour, then $0.08 / GB</td></tr>
+        <tr><td colspan="3">No concurrent-player caps. Up to 64 per room. ENet and Steam sessions never touch the service and are never counted. Self-hosting the Worker is unlimited and free.</td></tr>
+      </tbody>
+    </table>
+    <p class="sub" style="margin-top:18px">A small launch (a hundred one-hour sessions a day) is about 3,000 session-hours: $19. A game with 200 players online around the clock is about $150. Most sessions connect directly and cost nothing to relay, which is why this stays cheap as you grow.</p>
+    <div class="promise">
+      <strong>The promise</strong>
+      <ul>
+        <li>The addon is MIT, forever. No feature is held back from the free version.</li>
+        <li>The signaling Worker is open source. Deploy it to your own Cloudflare account in two commands; no limits, nothing owed.</li>
+        <li>Pro features (host migration, console transports, the lobby kit, priority support) will be paid, and will never appear in the free repo as paywalled stubs.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="faq">
+    <h2>Questions</h2>
+    <dl>
+      <dt>Which Godot?</dt><dd>4.7 or newer. Pure GDScript; the optional extensions (webrtc-native for desktop WebRTC, GodotSteam, TwoVoIP for voice) are detected at runtime, and the addon works without them.</dd>
+      <dt>Does it work in a browser?</dt><dd>Yes. The web export uses the browser's WebRTC and joins the same rooms as desktop builds. Voice and Steam are desktop only.</dd>
+      <dt>Is it server-authoritative?</dt><dd>Host-authoritative, like Lethal Company, Content Warning and R.E.P.O. One player's machine is the host; props are simulated there except while held or just thrown, when the holder's view is the truth so it never feels laggy in your own hands.</dd>
+      <dt>Can I self-host the room-code service?</dt><dd>Yes, that's the same Worker we run. <code>npx wrangler deploy</code>, then point one project setting at it.</dd>
+      <dt>Where is the code?</dt><dd><a href="https://github.com/alexmeckes/roomcode">github.com/alexmeckes/roomcode</a>. Issues and pull requests welcome.</dd>
+    </dl>
+  </section>
+
+  <footer>
+    <span>Roomcode · MIT · made for friendslop</span>
+    <span><a href="https://github.com/alexmeckes/roomcode">GitHub</a> · <a href="https://github.com/alexmeckes/roomcode/blob/main/PRICING.md">Pricing details</a> · <a href="https://github.com/alexmeckes/roomcode/blob/main/docs/concepts.md">How it works</a></span>
+  </footer>
+</div>
+</body>
+</html>

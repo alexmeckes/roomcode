@@ -1,0 +1,11 @@
+{
+  // roomcode.dev: the landing page, served as static assets. cd infra/site && npx wrangler deploy
+  "name": "roomcode-site",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "../../site", "not_found_handling": "404-page" },
+  "routes": [
+    { "pattern": "roomcode.dev", "custom_domain": true },
+    { "pattern": "www.roomcode.dev", "custom_domain": true }
+  ],
+  "workers_dev": false
+}

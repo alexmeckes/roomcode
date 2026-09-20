@@ -10,6 +10,16 @@
         "build/web"
       ],
       "port": 8765
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/serve_web.mjs",
+        "8766",
+        "site"
+      ],
+      "port": 8766
     }
   ]
 }
