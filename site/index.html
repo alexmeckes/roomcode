@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roomcode</title>
-<meta name="description" content="Co-op networking for Godot 4 that makes throwing things at your friends feel right. Steam invites, room codes, browser play. MIT addon, hosted relay with a free tier.">
+<meta name="description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Physics props that feel right at 200 ms, Steam invites and room codes from one build, voice built in.">
 <meta property="og:title" content="Roomcode: co-op networking for Godot">
-<meta property="og:description" content="Physics props that feel right at 200 ms, room codes or Steam invites from one build, proximity voice. MIT.">
+<meta property="og:description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Free addon, hosted rooms free until your game takes off.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23f2b33d'/><rect x='24' y='30' width='52' height='40' rx='6' fill='%231b1a17'/></svg>">
 <style>
   :root {
@@ -34,6 +34,7 @@
   .btn:hover { text-decoration: none; border-color: #4a4630; }
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .btn.primary:hover { filter: brightness(1.06); }
+  .fine { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
   .demo { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
   .demo .screen { aspect-ratio: 16 / 10; border-radius: 8px; background: linear-gradient(180deg, #8ea3c4 0 48%, #5a5d66 48% 52%, #6e6f78 52%); position: relative; overflow: hidden; }
   .demo .box { position: absolute; width: 9%; aspect-ratio: 1; background: #d9b24a; border-radius: 2px; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
@@ -80,11 +81,12 @@
   <div class="hero">
     <div>
       <h1>Co-op netcode for Godot that makes <em>throwing things at your friends</em> feel right.</h1>
-      <p class="lede">Physics props that hold up at 200 ms. Room codes or Steam invites from one build. Proximity voice. Pure GDScript, MIT.</p>
+      <p class="lede">Ship a 2–8 player co-op game without writing netcode. Grabbing, throwing and carrying that feel right at 200 ms, Steam invites and room codes from one build, voice built in.</p>
       <div class="cta">
         <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo</a>
         <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started</a>
       </div>
+      <p class="fine">The addon is free. Hosted rooms are free until your game takes off.</p>
     </div>
     <div class="demo">
       <div class="screen" aria-hidden="true">
@@ -102,7 +104,7 @@
     <p class="sub">Everything a 2–8 player co-op game needs, as nodes you drop into your scenes.</p>
     <div class="grid3">
       <div class="card"><h3>Props that feel right</h3><p>Instant grabs. Throws land where you saw them. Two players carry one heavy box. Tested at 300 ms with packet loss.</p></div>
-      <div class="card"><h3>Three transports, one build</h3><p>Steam lobbies with overlay invites. Room codes over WebRTC for itch and the browser, TURN fallback included. ENet for LAN.</p></div>
+      <div class="card"><h3>Every store, one build</h3><p>Steam invites on Steam. Room codes on itch and in the browser, with relay fallback for hard NATs. LAN for testing.</p></div>
       <div class="card"><h3>The rest of the game</h3><p>Replicated state and events, animation sync, death and spectating, a lobby with ready and kick, proximity voice with a radio, reconnects that keep your score.</p></div>
     </div>
   </section>
