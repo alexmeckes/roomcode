@@ -109,10 +109,11 @@ async function main() {
   ok((await g1.next()).t === "joined", "guest fits in a 2-player room");
   await h2.next();
   ok(await expectError(`/join/${c2.code}`, "room_full"), "third peer: error room_full");
-  for (let i = 0; i < 80; i++) g1.send({ t: "ping" });
+  // 300 back to back: even a slow CI runner delivers more than 60 of them inside one server second.
+  for (let i = 0; i < 300; i++) g1.send({ t: "ping" });
   let kicked = false;
-  for (let i = 0; i < 80; i++) { const m = await g1.next(5000).catch(() => ({ t: "__closed" })); if (m.t === "kicked" && m.reason === "flood") { kicked = true; break; } if (m.t === "__closed") break; }
-  ok(kicked, "80 messages in a second: kicked for flooding");
+  for (let i = 0; i < 300; i++) { const m = await g1.next(5000).catch(() => ({ t: "__closed" })); if (m.t === "kicked" && m.reason === "flood") { kicked = true; break; } if (m.t === "__closed") break; }
+  ok(kicked, "300 messages back to back: kicked for flooding");
   if (!REMOTE) {
     // wrangler dev runs with CREATE_LIMIT_PER_MIN=6; two rooms were created above.
     let limitedAt = -1;
