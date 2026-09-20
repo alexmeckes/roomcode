@@ -13,12 +13,12 @@
 #                                    https://dash.cloudflare.com/?to=/:account/realtime/turn
 #   CLOUDFLARE_API_TOKEN=<token>     creates the key for you. The API token needs the
 #                                    "Realtime (Calls): Edit" permission on the account.
-#   TURN_KEY_NAME=<name>             name for a key created in API mode (default netkit-signaling)
+#   TURN_KEY_NAME=<name>             name for a key created in API mode (default roomcode-signaling)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-WORKER=netkit-signaling
-KEY_NAME=${TURN_KEY_NAME:-netkit-signaling}
+WORKER=roomcode-signaling
+KEY_NAME=${TURN_KEY_NAME:-roomcode-signaling}
 
 json_field() { # json_field <field>  (reads the JSON document from stdin, prints result.<field>)
   node -e '

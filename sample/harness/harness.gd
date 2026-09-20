@@ -24,13 +24,13 @@ func _ready() -> void:
 	_parse()
 	main.opts = opts
 	if opts.has("world-bound"):
-		ProjectSettings.set_setting("netkit/world_bound", float(opts["world-bound"]))
+		ProjectSettings.set_setting("roomcode/world_bound", float(opts["world-bound"]))
 	_kick_at = float(opts.get("kick-at", -1.0))
 	_leave_at = float(opts.get("leave-at", -1.0))
 	_change_level_t = float(opts.get("change-level-at", -1.0))
-	Net.debug_ping = opts.has("debug-ping")
-	Net.debug_dispatch = opts.has("debug-dispatch")
-	Net.session_started.connect(_on_session_started)
+	Roomcode.debug_ping = opts.has("debug-ping")
+	Roomcode.debug_dispatch = opts.has("debug-dispatch")
+	Roomcode.session_started.connect(_on_session_started)
 	if opts.has("bot"):
 		var b := preload("res://sample/harness/bot.gd").new()
 		b.name = "Bot"
@@ -59,11 +59,11 @@ func _put(kv_text: String) -> void:
 func _on_session_started(_is_host: bool) -> void:
 	if opts.has("ptt") and main.has_node("Voice"):
 		main.get_node("Voice").mode = NetVoice.Mode.PUSH_TO_TALK
-	if Net.debug_ping and Net.transport and Net.transport.lag_sim:
-		Net.transport.lag_sim.debug_counts = true
+	if Roomcode.debug_ping and Roomcode.transport and Roomcode.transport.lag_sim:
+		Roomcode.transport.lag_sim.debug_counts = true
 	var cf := String(opts.get("code-file", ""))
-	if Net.transport and Net.transport.has_signal("room_created"):
-		Net.transport.room_created.connect(func(code: String):
+	if Roomcode.transport and Roomcode.transport.has_signal("room_created"):
+		Roomcode.transport.room_created.connect(func(code: String):
 			print("room code: " + code)
 			if cf != "":
 				var f := FileAccess.open(cf, FileAccess.WRITE)
@@ -82,19 +82,19 @@ func _process(delta: float) -> void:
 			var hud := main.get_node_or_null("HUD") as NetHud
 			if hud:
 				print("hud: " + " | ".join(hud.lines()))
-			print("peers: %s  registry: %d  active=%s host=%s bound=%s" % [str(Net.peers.keys()), Net.registry.count(), Net.active, Net.is_host, Net._peer_bound])
-	if _kick_at >= 0.0 and _t >= _kick_at and Net.is_host:
+			print("peers: %s  registry: %d  active=%s host=%s bound=%s" % [str(Roomcode.peers.keys()), Roomcode.registry.count(), Roomcode.active, Roomcode.is_host, Roomcode._peer_bound])
+	if _kick_at >= 0.0 and _t >= _kick_at and Roomcode.is_host:
 		_kick_at = -1.0
-		for id in Net.peers:
+		for id in Roomcode.peers:
 			if id != 1:
 				print("harness: kicking %d" % id)
-				Net.kick(id, "kicked")
+				Roomcode.kick(id, "kicked")
 				break
-	if _leave_at >= 0.0 and _t >= _leave_at and Net.active:
+	if _leave_at >= 0.0 and _t >= _leave_at and Roomcode.active:
 		_leave_at = -1.0
 		print("harness: leaving")
-		Net.leave("left")
-	if _change_level_t >= 0.0 and _t >= _change_level_t and Net.is_host:
+		Roomcode.leave("left")
+	if _change_level_t >= 0.0 and _t >= _change_level_t and Roomcode.is_host:
 		_change_level_t = -1.0
 		print("harness: changing level (reload)")
-		Net.change_level(0)
+		Roomcode.change_level(0)

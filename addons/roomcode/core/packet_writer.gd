@@ -1,6 +1,6 @@
 class_name NetPacketWriter
 extends RefCounted
-## Little-endian binary writer with the netkit quantized types.
+## Little-endian binary writer with the roomcode quantized types.
 
 var _buf := StreamPeerBuffer.new()
 

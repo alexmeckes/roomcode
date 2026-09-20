@@ -42,7 +42,7 @@ var peers := {}   # id -> {"state": PeerState, "name": String, "rtt_ms": float, 
 ## 16 random bytes that identify this player across reconnects. Persist it (identity_path) to
 ## survive a crash; leave it per-process for throwaway instances.
 var identity := PackedByteArray()
-var identity_path := ""   ## e.g. "user://netkit_identity.bin"; loaded/saved in load_identity()
+var identity_path := ""   ## e.g. "user://roomcode_identity.bin"; loaded/saved in load_identity()
 var _identities := {}     # host: identity hex -> {"peer": int, "persist": Dictionary}
 var _event_handlers := {} # name -> Array[Callable]
 var stats := {"in_bps": 0.0, "out_bps": 0.0, "in_pps": 0.0, "out_pps": 0.0}
@@ -107,7 +107,7 @@ func _process(delta: float) -> void:
 			# Reliable: retransmits are rare, and the acknowledgements keep ENet's throttle healthy.
 			send(_w.bytes(), 1, NetSchema.CH_EVENT, true)
 			if debug_ping:
-				print("netkit ping sent t=%.2f fps=%d delta=%.3f" % [Time.get_ticks_msec() / 1000.0, Engine.get_frames_per_second(), delta])
+				print("roomcode ping sent t=%.2f fps=%d delta=%.3f" % [Time.get_ticks_msec() / 1000.0, Engine.get_frames_per_second(), delta])
 
 ## Start hosting on a transport. `opts` is a Dictionary or a NetOptions (see NetOptions for every key:
 ## port, max_peers, signal_url, ice_policy, latency_ms, jitter_ms, loss, lag_sim...). Returns the transport's
@@ -115,10 +115,10 @@ func _process(delta: float) -> void:
 func host(t: NetTransport, opts = {}) -> Error:
 	opts = NetOptions.to_dictionary(opts)
 	if active:
-		push_error("netkit: host() while a session is active; call leave() first")
+		push_error("roomcode: host() while a session is active; call leave() first")
 		return ERR_ALREADY_IN_USE
 	if not levels.is_empty() and level_container == null:
-		push_error("netkit: `levels` is set but `level_container` is not; change_level would have nowhere to put the scene")
+		push_error("roomcode: `levels` is set but `level_container` is not; change_level would have nowhere to put the scene")
 	var err := t.host(opts)
 	if err != OK:
 		return err
@@ -139,10 +139,10 @@ func host(t: NetTransport, opts = {}) -> Error:
 func join(t: NetTransport, opts = {}) -> Error:
 	opts = NetOptions.to_dictionary(opts)
 	if active:
-		push_error("netkit: join() while a session is active; call leave() first")
+		push_error("roomcode: join() while a session is active; call leave() first")
 		return ERR_ALREADY_IN_USE
 	if not levels.is_empty() and level_container == null:
-		push_error("netkit: `levels` is set but `level_container` is not; the host's level cannot be loaded here")
+		push_error("roomcode: `levels` is set but `level_container` is not; the host's level cannot be loaded here")
 	var err := t.join(opts)
 	if err != OK:
 		return err
@@ -185,7 +185,7 @@ func leave(reason: String = "left") -> void:
 	session_ended.emit(reason)
 
 ## Load (or create and save) a persistent identity so a crashed player rejoins as themselves.
-func load_identity(path: String = "user://netkit_identity.bin") -> void:
+func load_identity(path: String = "user://roomcode_identity.bin") -> void:
 	identity_path = path
 	if FileAccess.file_exists(path):
 		var f := FileAccess.open(path, FileAccess.READ)
@@ -209,7 +209,7 @@ func persist(peer: int) -> Dictionary:
 ## Host: tell a peer why, then drop it.
 func kick(id: int, reason: String = "kicked") -> void:
 	if not is_host:
-		push_warning("netkit: only the host can kick")
+		push_warning("roomcode: only the host can kick")
 		return
 	if id == local_id or not peers.has(id):
 		return
@@ -275,7 +275,7 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_connected_to_server() -> void:
 	local_id = _mp.get_unique_id()
 	if debug_ping:
-		print("netkit connected_to_server t=%.2f" % (Time.get_ticks_msec() / 1000.0))
+		print("roomcode connected_to_server t=%.2f" % (Time.get_ticks_msec() / 1000.0))
 	if transport:
 		transport.on_connected()
 	_w.clear()
@@ -309,7 +309,7 @@ func broadcast_in_game(bytes: PackedByteArray, channel: int, reliable: bool, exc
 		if id != except:
 			send(bytes, id, channel, reliable)
 
-## Handle a raw packet type: `cb(from: int, r: NetPacketReader)`. Types below 100 are netkit's.
+## Handle a raw packet type: `cb(from: int, r: NetPacketReader)`. Types below 100 are roomcode's.
 func register_handler(type: int, cb: Callable) -> void:
 	_handlers[type] = cb
 
@@ -328,7 +328,7 @@ func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
 		return
 	var cb: Callable = _handlers.get(type, Callable())
 	if debug_dispatch and type == NetSchema.Packet.VOICE:
-		print("netkit dispatch VOICE from=%d size=%d handler=%s" % [from, packet.size(), str(cb.is_valid())])
+		print("roomcode dispatch VOICE from=%d size=%d handler=%s" % [from, packet.size(), str(cb.is_valid())])
 	if cb.is_valid():
 		cb.call(from, r)
 
@@ -356,7 +356,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	var version := r.get_u16()
 	var pname := r.get_string()
 	if version != NetSchema.PROTOCOL_VERSION:
-		push_warning("netkit: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
+		push_warning("roomcode: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
 		_mp.multiplayer_peer.disconnect_peer(from)
 		return
 	var token := r.get_bytes() if r.remaining() >= 2 else PackedByteArray()
@@ -390,7 +390,7 @@ func _on_ping(from: int, r: NetPacketReader) -> void:
 		return
 	var client_ms := r.get_u32()
 	if debug_ping:
-		print("netkit ping recv from=%d t=%.2f" % [from, Time.get_ticks_msec() / 1000.0])
+		print("roomcode ping recv from=%d t=%.2f" % [from, Time.get_ticks_msec() / 1000.0])
 	_w.clear()
 	_w.put_u8(NetSchema.Packet.PONG)
 	_w.put_u32(client_ms)
@@ -404,7 +404,7 @@ func _on_pong(from: int, r: NetPacketReader) -> void:
 	var host_tick := r.get_f32()
 	var rtt := float(Time.get_ticks_msec() - sent_ms)
 	if debug_ping:
-		print("netkit pong recv t=%.2f rtt=%.0f" % [Time.get_ticks_msec() / 1000.0, rtt])
+		print("roomcode pong recv t=%.2f rtt=%.0f" % [Time.get_ticks_msec() / 1000.0, rtt])
 	time.adopt(host_tick, rtt)
 	if peers.has(1):
 		peers[1]["rtt_ms"] = time.rtt_ms

@@ -2,7 +2,10 @@
   // Static hosting for the web export of the sample (docs/web-demo.md). Export first:
   //   godot --headless --path . --export-release Web build/web/index.html
   // then: cd infra/demo && npx wrangler deploy
-  "name": "netkit-demo",
+  "name": "roomcode-demo",
   "compatibility_date": "2026-09-01",
-  "assets": { "directory": "../../build/web", "not_found_handling": "404-page" }
+  "assets": { "directory": "../../build/web", "not_found_handling": "404-page" },
+  // Serves at demo.roomcode.dev once deployed (Workers custom domain on the roomcode.dev zone).
+  "routes": [{ "pattern": "demo.roomcode.dev", "custom_domain": true }],
+  "workers_dev": false
 }

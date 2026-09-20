@@ -3,7 +3,7 @@ extends Node
 ## Proximity voice over the session's voice channel using TwoVoIP (Opus 48 kHz mono, RNNoise, AGC).
 ## Each talker gets an AudioStreamPlayer3D at their head for proximity, plus a shared non-spatial
 ## "Radio" bus when the radio key is held. Packets go to the host, which relays to everyone else.
-## Add one NetVoice node anywhere; it finds the session (Net autoload or a NetSession ancestor).
+## Add one NetVoice node anywhere; it finds the session (Roomcode autoload or a NetSession ancestor).
 ## Without the TwoVoIP extension installed it disables itself and says so.
 
 enum Mode { OPEN_MIC, PUSH_TO_TALK, MUTED }
@@ -45,10 +45,10 @@ func _ready() -> void:
 	session = NetSession.find_for(self)
 	available = ClassDB.class_exists("TwovoipOpusEncoder") and ClassDB.class_exists("AudioStreamOpus")
 	if not available:
-		push_warning("netkit: voice disabled, TwoVoIP extension not found (tools/fetch_extensions.sh twovoip)")
+		push_warning("roomcode: voice disabled, TwoVoIP extension not found (tools/fetch_extensions.sh twovoip)")
 		return
 	if session == null:
-		push_warning("netkit: NetVoice found no session")
+		push_warning("roomcode: NetVoice found no session")
 		return
 	_setup_encoder()
 	_ensure_radio_bus()
@@ -67,7 +67,7 @@ func _setup_encoder() -> void:
 	var agc: int = ClassDB.class_get_integer_constant("TwovoipOpusEncoder", "AGC_APPLIED")
 	var err: int = _enc.initialize(int(mix), OPUS_RATE, 1, denoise, agc, OPUS_RATE * FRAME_MS / 1000)
 	if err != OK:
-		push_warning("netkit: voice encoder init failed (%d)" % err)
+		push_warning("roomcode: voice encoder init failed (%d)" % err)
 		available = false
 		return
 	_enc.create_opus_encoder(bitrate, 5, true)
@@ -95,7 +95,7 @@ func start_capture() -> void:
 		return
 	var err := AudioServer.set_input_device_active(true)
 	if err != OK:
-		push_warning("netkit: could not activate microphone (%d)" % err)
+		push_warning("roomcode: could not activate microphone (%d)" % err)
 		return
 	capturing = true
 

@@ -64,17 +64,17 @@ const S16_MAX := 32767.0
 const S16_MIN := -32768.0
 
 static func world_bound() -> float:
-	return float(ProjectSettings.get_setting("netkit/world_bound", 300.0))
+	return float(ProjectSettings.get_setting("roomcode/world_bound", 300.0))
 
 static func tick_rate() -> int:
-	return int(ProjectSettings.get_setting("netkit/tick_rate", 30))
+	return int(ProjectSettings.get_setting("roomcode/tick_rate", 30))
 
 static func interpolation_delay_ticks() -> int:
-	return int(ProjectSettings.get_setting("netkit/interpolation_delay_ticks", 3))
+	return int(ProjectSettings.get_setting("roomcode/interpolation_delay_ticks", 3))
 
-## Default signaling Worker for the WebRTC transport (project setting netkit/signal_url).
+## Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
 static func signal_url() -> String:
-	return String(ProjectSettings.get_setting("netkit/signal_url", "ws://127.0.0.1:8787"))
+	return String(ProjectSettings.get_setting("roomcode/signal_url", "ws://127.0.0.1:8787"))
 
 static func snapshot_byte_cap() -> int:
-	return int(ProjectSettings.get_setting("netkit/snapshot_byte_cap", 1200))
+	return int(ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200))

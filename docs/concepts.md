@@ -2,7 +2,7 @@
 
 ## Where replication lives
 
-Godot's `SceneMultiplayer` stays in charge of the peer list and `@rpc`. netkit adds its own
+Godot's `SceneMultiplayer` stays in charge of the peer list and `@rpc`. roomcode adds its own
 replication on the raw byte channel (`send_bytes` / `peer_packet`) so it controls its wire format
 and never depends on node paths. Entities get 16-bit ids: scene-placed ones in `_ready` order,
 which is identical on every peer loading the same scene; spawned ones from the host in `SPAWN`
@@ -69,7 +69,7 @@ value)` and, if allowed, sets it for real. Values are Godot Variants (`var_to_by
 Late joiners and peers finishing a level load get the full dictionary. `sync_properties` polls the
 parent's listed properties every tick on the authority and mirrors them on receivers.
 
-Named events (`Net.send_event`) carry a name and an Array of arguments in one reliable packet:
+Named events (`Roomcode.send_event`) carry a name and an Array of arguments in one reliable packet:
 `to = 0` reaches everyone including the sender, another id reaches that peer, and clients route
 through the host. Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
 
@@ -84,7 +84,7 @@ Bit 7 of the player's flags byte is "dead". `kill()` and `respawn()` flip it on 
 peer emits `died` / `respawned`, so late joiners see it from the first snapshot. `NetSpectator`
 watches the local player for `died`, takes the camera, and follows living remote players.
 
-Anything outside `netkit/world_bound` (300 m by default; the sample's tests use 14.9) is brought
+Anything outside `roomcode/world_bound` (300 m by default; the sample's tests use 14.9) is brought
 back by its authority: a player teleports to its spawn point (`fell_out_of_world` first, so the
 grabber drops what it held), a host-simulated prop goes home at rest through the normal
 take-over and `REST` path, a client's thrown prop is handed back from its home pose.
@@ -98,7 +98,7 @@ the socket), then disconnects half a second later; the client ends its session w
 
 `HELLO` carries a 16-byte identity. The host maps identities to peer ids and keeps a `persist`
 dictionary per identity. A reconnect with a known identity whose old peer is gone emits
-`peer_rejoined(new, old)` right before `peer_joined`, and `Net.persist(new)` is the same
+`peer_rejoined(new, old)` right before `peer_joined`, and `Roomcode.persist(new)` is the same
 dictionary the game filled for the old id. A second instance with the same identity while the
 first is still connected is treated as a new player.
 

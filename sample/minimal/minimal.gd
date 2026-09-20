@@ -19,27 +19,27 @@ func _ready() -> void:
 		level.add_child(box)
 
 	# 2. Tell the session where things go and what it may spawn.
-	Net.level_root = level
-	Net.spawnable_scenes = [PLAYER]
+	Roomcode.level_root = level
+	Roomcode.spawnable_scenes = [PLAYER]
 
 	# 3. The host spawns a player for every peer that finishes joining (itself included).
-	Net.peer_joined.connect(func(id: int):
+	Roomcode.peer_joined.connect(func(id: int):
 		print("peer joined: %d" % id)
-		if Net.is_host:
-			Net.spawn(0, id, Vector3(-3 + Net.peers.size() * 1.5, 1, -4)))
-	Net.session_started.connect(func(is_host: bool): print("session started as %s, my id %d" % ["host" if is_host else "client", Net.local_id]))
-	Net.session_ended.connect(func(reason: String): print("session ended: " + reason))
+		if Roomcode.is_host:
+			Roomcode.spawn(0, id, Vector3(-3 + Roomcode.peers.size() * 1.5, 1, -4)))
+	Roomcode.session_started.connect(func(is_host: bool): print("session started as %s, my id %d" % ["host" if is_host else "client", Roomcode.local_id]))
+	Roomcode.session_ended.connect(func(reason: String): print("session ended: " + reason))
 
 	# 4. Host or join.
 	var args := OS.get_cmdline_user_args()
 	if OS.has_feature("host") or "--host" in args:
-		Net.host(NetENetTransport.new(), {"port": 47000})
+		Roomcode.host(NetENetTransport.new(), {"port": 47000})
 	else:
 		var address := "127.0.0.1"
 		for a in args:
 			if a.begins_with("--join="):
 				address = a.substr(7)
-		Net.join(NetENetTransport.new(), {"address": address, "port": 47000})
+		Roomcode.join(NetENetTransport.new(), {"address": address, "port": 47000})
 
 func _add_floor(level: Node3D) -> void:
 	var body := StaticBody3D.new()

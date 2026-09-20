@@ -1,4 +1,4 @@
-# netkit
+# roomcode
 
 Steam-first and WebRTC co-op networking for Godot 4.7+, built for "friendslop" games: 2–8 friends,
 a host-authoritative world, grabbable and throwable physics props that feel right, proximity voice.
@@ -43,8 +43,8 @@ automatically (`+connect_lobby`, `join_requested`). Two accounts on two machines
 ### WebRTC with room codes
 
 Needs the webrtc-native extension (`tools/fetch_extensions.sh webrtc`) and a signaling Worker. This
-project's Worker is deployed at `wss://netkit-signaling.alex-meckes.workers.dev` and is the default
-(`netkit/signal_url` in project settings), so Host → WebRTC in the menu just works and prints a code.
+project's Worker is deployed at `wss://signal.roomcode.dev` and is the default
+(`roomcode/signal_url` in project settings), so Host → WebRTC in the menu just works and prints a code.
 To run the Worker locally instead:
 
 ```bash
@@ -54,8 +54,8 @@ cd infra/signaling && npm install && npx wrangler dev --port 8787
 ```bash
 godot --path . -- --host --transport=webrtc --signal=ws://127.0.0.1:8787
 godot --path . -- --join --transport=webrtc --signal=ws://127.0.0.1:8787 --code=ABC123
-SIGNAL_URL=wss://netkit-signaling.alex-meckes.workers.dev test/integration/scenario_webrtc.sh   # scenario via the live Worker
-SIGNAL_BASE=wss://netkit-signaling.alex-meckes.workers.dev node infra/signaling/test/signaling.test.mjs
+SIGNAL_URL=wss://signal.roomcode.dev test/integration/scenario_webrtc.sh   # scenario via the live Worker
+SIGNAL_BASE=wss://signal.roomcode.dev node infra/signaling/test/signaling.test.mjs
 ```
 
 The host prints `room code: ABC123` and shows it in the HUD. The menu has the same options.
@@ -75,18 +75,18 @@ scene, host or join. `docs/api.md` lists every public member; `AGENTS.md` is the
 invariants for anyone (or any agent) working in the repo. `docs/web-demo.md` exports the sample to
 a browser, where it joins the same WebRTC rooms as desktop builds.
 
-1. Copy `addons/netkit` into your project and enable the plugin. Add `Net` as an autoload
-   pointing at `addons/netkit/net.gd` (the sample's `project.godot` shows the settings).
+1. Copy `addons/roomcode` into your project and enable the plugin. Add `Roomcode` as an autoload
+   pointing at `addons/roomcode/net.gd` (the sample's `project.godot` shows the settings).
 2. Put a `NetProp` child under any `RigidBody3D` you want grabbable.
 3. Put `NetPlayer` and `NetGrabber` children under your `CharacterBody3D` player scene and list
-   the scene in `Net.spawnable_scenes`.
+   the scene in `Roomcode.spawnable_scenes`.
 4. Host or join:
 
 ```gdscript
-Net.level_root = $Level
-Net.spawnable_scenes = [preload("res://player.tscn")]
-Net.peer_joined.connect(func(id): if Net.is_host: Net.spawn(0, id, spawn_point(id)))
-Net.host(NetENetTransport.new(), {"port": 47000})      # or Net.join(NetENetTransport.new(), {"address": ip})
+Roomcode.level_root = $Level
+Roomcode.spawnable_scenes = [preload("res://player.tscn")]
+Roomcode.peer_joined.connect(func(id): if Roomcode.is_host: Roomcode.spawn(0, id, spawn_point(id)))
+Roomcode.host(NetENetTransport.new(), {"port": 47000})      # or Roomcode.join(NetENetTransport.new(), {"address": ip})
 ```
 
 `NetTransform` under any `Node3D` replicates host-driven movement (doors, platforms). Godot's own
@@ -95,18 +95,18 @@ Net.host(NetENetTransport.new(), {"port": 47000})      # or Net.join(NetENetTran
 5. Game state: a `NetState` child under any node holds replicated key/values. The host (or the
    owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other
    peers' `set_value` becomes a request the host's `validate` callback can refuse. List parent
-   properties in `sync_properties` to mirror them with no code. `Net.send_event("name", [args])` and
-   `Net.on_event("name", callable)` are fire-and-forget named events with any arguments.
+   properties in `sync_properties` to mirror them with no code. `Roomcode.send_event("name", [args])` and
+   `Roomcode.on_event("name", callable)` are fire-and-forget named events with any arguments.
 6. Players: `NetAnimation` next to `NetPlayer` replicates an `AnimationPlayer` (current animation,
    playing, speed) and listed `AnimationTree` parameters inside the player snapshot;
    `trigger("throw")` fires one-shots everywhere. `NetPlayer.kill()` / `respawn()` stream an alive
    flag; a `NetSpectator` node follows living players while you are dead. Anything that leaves
-   `netkit/world_bound` comes back: players to their spawn point, props to their starting pose.
-7. Lobby: `NetLobby` (a panel) and `NetHud` (an overlay) work with any scene. `Net.set_ready`,
-   `Net.kick(id)`, `Net.peers` and `peers_changed` are the data behind them.
-8. Reconnect: each player carries a 16-byte identity (`Net.load_identity()` persists it across
+   `roomcode/world_bound` comes back: players to their spawn point, props to their starting pose.
+7. Lobby: `NetLobby` (a panel) and `NetHud` (an overlay) work with any scene. `Roomcode.set_ready`,
+   `Roomcode.kick(id)`, `Roomcode.peers` and `peers_changed` are the data behind them.
+8. Reconnect: each player carries a 16-byte identity (`Roomcode.load_identity()` persists it across
    crashes). When it comes back the host emits `peer_rejoined(id, previous_id)`, and whatever the
-   game stored in `Net.persist(id)` (score, slot, loadout) is still there.
+   game stored in `Roomcode.persist(id)` (score, slot, loadout) is still there.
 
 ## Tests
 
@@ -134,14 +134,14 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 
 ## Layout
 
-- `addons/netkit/core` session in four layers under `core/session/` (lifecycle and peers, levels, entities and spawn, snapshots), tick clock, registry, packet writer/reader, wire schema, `NetState`, `NetOptions`
-- `addons/netkit/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
-- `addons/netkit/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
+- `addons/roomcode/core` session in four layers under `core/session/` (lifecycle and peers, levels, entities and spawn, snapshots), tick clock, registry, packet writer/reader, wire schema, `NetState`, `NetOptions`
+- `addons/roomcode/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
+- `addons/roomcode/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
 - `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit
-- `addons/netkit/replication` snapshot buffer, `NetTransform`
-- `addons/netkit/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
-- `addons/netkit/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
-- `addons/netkit/ui` `NetHud` overlay, `NetLobby` panel
+- `addons/roomcode/replication` snapshot buffer, `NetTransform`
+- `addons/roomcode/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
+- `addons/roomcode/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
+- `addons/roomcode/ui` `NetHud` overlay, `NetLobby` panel
 - `sample/` warehouse level, first-person player, HUD, `minimal/` (the 60-line integration), `harness/` (CLI and URL options, bots, timed actions for the tests)
 - `test/` unit, integration, bench
 

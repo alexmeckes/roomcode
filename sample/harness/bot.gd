@@ -28,31 +28,31 @@ var _shots_taken := 0
 func _ready() -> void:
 	if log_path != "":
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
-	Net.session_ended.connect(func(r: String): _write({"event": "session_ended", "reason": r, "t": snappedf(_t, 0.01)}))
-	Net.session_started.connect(func(h: bool): _write({"event": "session_started", "host": h, "t": snappedf(_t, 0.01)}))
-	Net.peer_rejoined.connect(func(id: int, prev: int): _write({"event": "peer_rejoined", "id": id, "prev": prev, "score": int(Net.persist(id).get("score", 0)), "t": snappedf(_t, 0.01)}))
-	Net.kicked.connect(func(r: String): _write({"event": "kicked", "reason": r, "t": snappedf(_t, 0.01)}))
+	Roomcode.session_ended.connect(func(r: String): _write({"event": "session_ended", "reason": r, "t": snappedf(_t, 0.01)}))
+	Roomcode.session_started.connect(func(h: bool): _write({"event": "session_started", "host": h, "t": snappedf(_t, 0.01)}))
+	Roomcode.peer_rejoined.connect(func(id: int, prev: int): _write({"event": "peer_rejoined", "id": id, "prev": prev, "score": int(Roomcode.persist(id).get("score", 0)), "t": snappedf(_t, 0.01)}))
+	Roomcode.kicked.connect(func(r: String): _write({"event": "kicked", "reason": r, "t": snappedf(_t, 0.01)}))
 	# A level change frees every entity: restart the routine like game code would.
-	Net.level_loaded.connect(func(index: int):
+	Roomcode.level_loaded.connect(func(index: int):
 		_write({"event": "level_loaded", "index": index, "t": snappedf(_t, 0.01)})
 		if _phase != "wait" and mode != "rejoin":   # a rejoin reloads the level mid-routine on purpose
 			_set_phase("wait"))
 
 func _me() -> Node3D:
-	var p := Net.find_player(Net.local_id)
+	var p := Roomcode.find_player(Roomcode.local_id)
 	return p.body if p else null
 
 func _prop() -> NetProp:
-	var p := Net.registry.get_entity(target_id) as NetProp
+	var p := Roomcode.registry.get_entity(target_id) as NetProp
 	if p == null:
 		# Track the lowest-id prop that exists.
 		var best := 0
-		for e in Net.registry.all():
+		for e in Roomcode.registry.all():
 			if e is NetProp and (best == 0 or e.net_id < best):
 				best = e.net_id
 		if best != 0:
 			target_id = best
-			p = Net.registry.get_entity(best) as NetProp
+			p = Roomcode.registry.get_entity(best) as NetProp
 	return p
 
 func _voice() -> NetVoice:
@@ -61,7 +61,7 @@ func _voice() -> NetVoice:
 ## Synthetic speech: feed a 440 Hz tone as microphone input for 5 s starting at t=3.
 func _feed_voice(delta: float) -> void:
 	var v := _voice()
-	if v == null or not v.available or not Net.active or Net.local_id == 0:
+	if v == null or not v.available or not Roomcode.active or Roomcode.local_id == 0:
 		return
 	if _t < 3.0 or _t > 8.0:
 		return
@@ -85,12 +85,12 @@ func _process(delta: float) -> void:
 	if voice_sine:
 		_feed_voice(delta)
 	if exit_after > 0.0 and _t >= exit_after:
-		if Net.transport and Net.transport.lag_sim:
-			print("lagsim type_stats: " + JSON.stringify(Net.transport.lag_sim.type_stats))
-		if Net.transport is NetENetTransport:
-			for pid in ([1] if not Net.is_host else Net.peers.keys()):
-				if pid != Net.local_id:
-					print("enet peer %d stats: %s" % [pid, JSON.stringify((Net.transport as NetENetTransport).peer_stats(pid))])
+		if Roomcode.transport and Roomcode.transport.lag_sim:
+			print("lagsim type_stats: " + JSON.stringify(Roomcode.transport.lag_sim.type_stats))
+		if Roomcode.transport is NetENetTransport:
+			for pid in ([1] if not Roomcode.is_host else Roomcode.peers.keys()):
+				if pid != Roomcode.local_id:
+					print("enet peer %d stats: %s" % [pid, JSON.stringify((Roomcode.transport as NetENetTransport).peer_stats(pid))])
 		_write({"event": "exit"})
 		if _log:
 			_log.close()
@@ -101,16 +101,16 @@ func _process(delta: float) -> void:
 			_shots_taken += 1
 			_take_screenshot(screenshot_path if _shots_taken == 1 else screenshot_path.get_basename() + "_2." + screenshot_path.get_extension())
 	_stat_t += delta
-	if _stat_t >= (0.2 if _t < 4.0 else 2.0) and Net.debug_ping and Net.transport is NetENetTransport and Net.active and not Net.is_host:
+	if _stat_t >= (0.2 if _t < 4.0 else 2.0) and Roomcode.debug_ping and Roomcode.transport is NetENetTransport and Roomcode.active and not Roomcode.is_host:
 		_stat_t = 0.0
-		var st: Dictionary = (Net.transport as NetENetTransport).peer_stats(1)
+		var st: Dictionary = (Roomcode.transport as NetENetTransport).peer_stats(1)
 		print("enet t=%.1f thr=%d lastrtt=%d lastvar=%d rtt=%d var=%d epoch=%d cnt=%d" % [_t, st.get("throttle", -1), st.get("last_rtt", -1), st.get("last_var", -1), st.get("rtt", -1), st.get("rtt_var", -1), st.get("epoch", -1), st.get("counter", -1)])
 	if _log_t >= 0.1:
 		_log_t = 0.0
 		_hook_remote_triggers()
 		var p := _prop()
 		if p and p.rb:
-			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Net.stats["in_bps"]), "out_bps": int(Net.stats["out_bps"]), "peers": Net.peers.size(), "snap": [Net.stats_snapshot["entries"], Net.stats_snapshot["deferred"], Net.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats(), "alive": _alive(), "remote": _remote_info(), "spect": _spectating(), "chat": get_parent().chat_log.size(), "scores": _scores()})
+			_write({"t": snappedf(_t, 0.01), "id": target_id, "pos": [snappedf(p.rb.global_position.x, 0.001), snappedf(p.rb.global_position.y, 0.001), snappedf(p.rb.global_position.z, 0.001)], "state": p.state, "holder": p.holder, "phase": _phase, "rtt": snappedf(Roomcode.time.rtt_ms, 1), "tick": Roomcode.time.tick, "fps": int(Engine.get_frames_per_second()), "in_bps": int(Roomcode.stats["in_bps"]), "out_bps": int(Roomcode.stats["out_bps"]), "peers": Roomcode.peers.size(), "snap": [Roomcode.stats_snapshot["entries"], Roomcode.stats_snapshot["deferred"], Roomcode.stats_snapshot["packets"]], "states": _state_counts(), "holders": p.holders.size() if p.state == NetSchema.PropState.CO_HELD else (1 if p.holder != 0 else 0), "voice": _voice_stats(), "alive": _alive(), "remote": _remote_info(), "spect": _spectating(), "chat": get_parent().chat_log.size(), "scores": _scores()})
 	match mode:
 		"grab_throw":
 			_grab_throw(delta)
@@ -137,7 +137,7 @@ func _cohold(delta: float) -> void:
 	var ctrl = me
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 2.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 2.0:
 				_set_phase("approach")
 		"approach":
 			var to: Vector3 = prop.rb.global_position - me.global_position
@@ -151,7 +151,7 @@ func _cohold(delta: float) -> void:
 					_write({"event": "cohold_requested", "t": snappedf(_t, 0.01)})
 					_set_phase("confirm")
 		"confirm":
-			if prop.holders.has(Net.local_id):
+			if prop.holders.has(Roomcode.local_id):
 				_write({"event": "cohold_confirmed", "holders": prop.holders.size(), "t": snappedf(_t, 0.01)})
 				_set_phase("drag")
 			elif _phase_t > 3.0:
@@ -179,7 +179,7 @@ func _walk(delta: float) -> void:
 	var ctrl = me
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 2.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 2.0:
 				_set_phase("walk")
 		"walk":
 			_face(ctrl, Vector3(0, 0, 1))
@@ -204,7 +204,7 @@ func _grab_hold_quit(delta: float) -> void:
 	var ctrl = me
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 1.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 1.0:
 				_set_phase("approach")
 		"approach":
 			var to: Vector3 = prop.rb.global_position - me.global_position
@@ -231,7 +231,7 @@ func _contest(delta: float) -> void:
 	var ctrl = me
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 1.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 1.0:
 				_set_phase("approach")
 		"approach":
 			var to: Vector3 = prop.rb.global_position - me.global_position
@@ -278,7 +278,7 @@ func _grab_throw(delta: float) -> void:
 	var ctrl = me  # untyped: script members (bot_move, grabber, head) are accessed dynamically
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 2.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 2.0:
 				_set_phase("approach")
 		"approach":
 			var to := prop.rb.global_position - me.global_position
@@ -301,7 +301,7 @@ func _grab_throw(delta: float) -> void:
 			ctrl.bot_move = Vector2(0, -1) if _phase_t < 0.8 else Vector2.ZERO
 			if _phase_t > 1.5:
 				ctrl.grabber.throw()
-				_write({"event": "thrown", "t": snappedf(_t, 0.01), "rtt": snappedf(Net.time.rtt_ms, 1), "tick": Net.time.tick, "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
+				_write({"event": "thrown", "t": snappedf(_t, 0.01), "rtt": snappedf(Roomcode.time.rtt_ms, 1), "tick": Roomcode.time.tick, "pos": [me.global_position.x, me.global_position.y, me.global_position.z]})
 				_set_phase("done")
 		"done":
 			ctrl.bot_move = Vector2.ZERO
@@ -319,7 +319,7 @@ func _hazard(delta: float) -> void:
 	var np: NetPlayer = ctrl.net
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and _t > 2.0:
+			if Roomcode.active and Roomcode.local_id > 0 and _t > 2.0:
 				_hook_remote_triggers()
 				_set_phase("approach")
 		"approach":
@@ -422,12 +422,12 @@ func _rejoin(delta: float) -> void:
 	var main = get_parent()
 	match _phase:
 		"wait":
-			if Net.active and Net.local_id > 0 and me and _t > 2.0:
+			if Roomcode.active and Roomcode.local_id > 0 and me and _t > 2.0:
 				_spawn_before = me.global_position
-				_my_id_before = Net.local_id
-				main.chat.rpc_id(1, "hello from %d" % Net.local_id)
+				_my_id_before = Roomcode.local_id
+				main.chat.rpc_id(1, "hello from %d" % Roomcode.local_id)
 				for i in 3:
-					Net.send_event("threw", [1], 1)
+					Roomcode.send_event("threw", [1], 1)
 				_set_phase("scored")
 		"scored":
 			if _score_of(_my_id_before) == 3:
@@ -438,7 +438,7 @@ func _rejoin(delta: float) -> void:
 				_set_phase("leave")
 		"leave":
 			if _phase_t > 1.0:
-				Net.leave("left")
+				Roomcode.leave("left")
 				_set_phase("gone")
 		"gone":
 			if _phase_t > 2.0:
@@ -446,17 +446,17 @@ func _rejoin(delta: float) -> void:
 				_write({"event": "rejoining", "t": snappedf(_t, 0.01)})
 				_set_phase("back")
 		"back":
-			if Net.active and Net.local_id > 0 and Net.local_id != _my_id_before and me:
-				var restored := _score_of(Net.local_id)
+			if Roomcode.active and Roomcode.local_id > 0 and Roomcode.local_id != _my_id_before and me:
+				var restored := _score_of(Roomcode.local_id)
 				var same_slot := Vector2(me.global_position.x, me.global_position.z).distance_to(Vector2(_spawn_before.x, _spawn_before.z)) < 0.75
-				_write({"event": "rejoined", "id": Net.local_id, "prev": _my_id_before, "score": restored, "same_slot": same_slot, "t": snappedf(_t, 0.01)})
+				_write({"event": "rejoined", "id": Roomcode.local_id, "prev": _my_id_before, "score": restored, "same_slot": same_slot, "t": snappedf(_t, 0.01)})
 				if restored == 3:
-					main.chat.rpc_id(1, "back as %d" % Net.local_id)
+					main.chat.rpc_id(1, "back as %d" % Roomcode.local_id)
 					_set_phase("done")
 				elif _phase_t > 6.0:
 					_set_phase("done")
 			elif _phase_t > 10.0:
-				_write({"event": "rejoin_timeout", "active": Net.active, "id": Net.local_id})
+				_write({"event": "rejoin_timeout", "active": Roomcode.active, "id": Roomcode.local_id})
 				_set_phase("done")
 		"done":
 			pass
@@ -485,7 +485,7 @@ func _write(d: Dictionary) -> void:
 		print("bot: " + line)
 func _state_counts() -> Array:
 	var c := [0, 0, 0, 0, 0]
-	for e in Net.registry.all():
+	for e in Roomcode.registry.all():
 		if e is NetProp and e.state >= 0 and e.state < 5:
 			c[e.state] += 1
 	return c
@@ -502,13 +502,13 @@ var _logged_spect := false
 var _hooked_triggers := {}
 
 func _alive() -> bool:
-	var p := Net.find_player(Net.local_id)
+	var p := Roomcode.find_player(Roomcode.local_id)
 	return p.alive if p else true
 
 ## The first remote player: alive flag and what its AnimationPlayer is doing.
 func _remote_info() -> Array:
-	for e in Net.registry.all():
-		if e is NetPlayer and e.owner_peer != Net.local_id and is_instance_valid(e.body):
+	for e in Roomcode.registry.all():
+		if e is NetPlayer and e.owner_peer != Roomcode.local_id and is_instance_valid(e.body):
 			var ap := e.body.get_node_or_null("Anim") as AnimationPlayer
 			return [e.owner_peer, e.alive, ap.current_animation if ap else ""]
 	return []
@@ -519,8 +519,8 @@ func _spectating() -> int:
 
 ## Log one-shot animations arriving on remote copies (proves ANIM_TRIGGER relays).
 func _hook_remote_triggers() -> void:
-	for e in Net.registry.all():
-		if e is NetPlayer and e.owner_peer != Net.local_id and e.anim and not _hooked_triggers.has(e.owner_peer):
+	for e in Roomcode.registry.all():
+		if e is NetPlayer and e.owner_peer != Roomcode.local_id and e.anim and not _hooked_triggers.has(e.owner_peer):
 			_hooked_triggers[e.owner_peer] = true
 			var who: int = e.owner_peer
 			e.anim.triggered.connect(func(n: String): _write({"event": "remote_trigger", "from": who, "name": n, "t": snappedf(_t, 0.01)}))

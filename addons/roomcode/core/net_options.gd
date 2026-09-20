@@ -4,7 +4,7 @@ extends Resource
 ## a .tres, or build in code. Dictionaries with the same keys still work everywhere.
 ##
 ##   var o := NetOptions.new(); o.port = 47001; o.latency_ms = 120
-##   Net.host(NetENetTransport.new(), o)
+##   Roomcode.host(NetENetTransport.new(), o)
 
 @export_group("ENet")
 @export var port := 47000              ## host and join
@@ -12,7 +12,7 @@ extends Resource
 @export var max_peers := 16            ## host only (Steam: lobby size, default 8 there)
 
 @export_group("WebRTC")
-@export var signal_url := ""           ## empty = project setting netkit/signal_url
+@export var signal_url := ""           ## empty = project setting roomcode/signal_url
 @export var code := ""                 ## join: 6-character room code, or a Steam lobby id
 @export_enum("all", "relay") var ice_policy := "all"   ## "relay" forces every packet through TURN
 
@@ -44,5 +44,5 @@ static func to_dictionary(opts) -> Dictionary:
 		return opts
 	if opts == null:
 		return {}
-	push_error("netkit: options must be a NetOptions or a Dictionary, got %s" % type_string(typeof(opts)))
+	push_error("roomcode: options must be a NetOptions or a Dictionary, got %s" % type_string(typeof(opts)))
 	return {}

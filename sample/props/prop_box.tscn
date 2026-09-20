@@ -1,6 +1,6 @@
 [gd_scene load_steps=5 format=3]
 
-[ext_resource type="Script" path="res://addons/netkit/physics/net_prop.gd" id="1"]
+[ext_resource type="Script" path="res://addons/roomcode/physics/net_prop.gd" id="1"]
 
 [sub_resource type="BoxShape3D" id="box"]
 size = Vector3(0.6, 0.6, 0.6)

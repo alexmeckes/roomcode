@@ -6,11 +6,11 @@ repo, so compare against it whenever something looks off.
 
 ## 1. Install the addon (2 minutes)
 
-1. Copy `addons/netkit` into your project's `addons/` folder.
-2. Project > Project Settings > Plugins: enable **netkit**.
-3. Project Settings > Autoload: add `addons/netkit/net.gd` with the name **Net**. The name matters:
+1. Copy `addons/roomcode` into your project's `addons/` folder.
+2. Project > Project Settings > Plugins: enable **roomcode**.
+3. Project Settings > Autoload: add `addons/roomcode/net.gd` with the name **Roomcode**. The name matters:
    entities find the session through it.
-4. Optional but recommended, in the `[netkit]` section of `project.godot` (or through the settings
+4. Optional but recommended, in the `[roomcode]` section of `project.godot` (or through the settings
    dialog once the plugin registers them): `tick_rate=30`, `interpolation_delay_ticks=3`,
    `world_bound=300.0`, `snapshot_byte_cap=1200`. These are the defaults; you can skip this.
 5. For WebRTC on desktop, fetch the official `webrtc-native` extension:
@@ -24,8 +24,8 @@ A `CharacterBody3D` with, as children:
 
 - your collision shape and mesh
 - `Head` (Node3D) > `Camera` (Camera3D) > `Hand` (Node3D, where held props sit)
-- **NetPlayer** (Node with `addons/netkit/player/net_player.gd`)
-- **NetGrabber** (Node with `addons/netkit/physics/net_grabber.gd`)
+- **NetPlayer** (Node with `addons/roomcode/player/net_player.gd`)
+- **NetGrabber** (Node with `addons/roomcode/physics/net_grabber.gd`)
 - optionally **NetAnimation** if you have an AnimationPlayer or AnimationTree
 
 Your movement script runs only on the owner. Check `$NetPlayer.is_local_authority()` in `_ready`
@@ -38,9 +38,9 @@ animations built in code and the death/respawn handling.
 
 ## 3. Props (2 minutes)
 
-Any `RigidBody3D` becomes grabbable with a **NetProp** child (`addons/netkit/physics/net_prop.gd`).
+Any `RigidBody3D` becomes grabbable with a **NetProp** child (`addons/roomcode/physics/net_prop.gd`).
 Tick `heavy` for boxes two players carry together. Place them in your level scene, or spawn them
-at runtime through `Net.spawn`.
+at runtime through `Roomcode.spawn`.
 
 The one rule: every peer must add the same NetEntity nodes in the same order, because ids are
 assigned in `_ready` order. Build levels from a scene or from deterministic code, never from
@@ -53,15 +53,15 @@ In your main scene:
 
 ```gdscript
 func _ready() -> void:
-    Net.level_root = $Level                 # where spawned scenes go
-    Net.spawnable_scenes = [PLAYER_SCENE]   # index 0 goes on the wire
-    Net.peer_joined.connect(func(id):
-        if Net.is_host:
-            Net.spawn(0, id, spawn_point_for(id)))
+    Roomcode.level_root = $Level                 # where spawned scenes go
+    Roomcode.spawnable_scenes = [PLAYER_SCENE]   # index 0 goes on the wire
+    Roomcode.peer_joined.connect(func(id):
+        if Roomcode.is_host:
+            Roomcode.spawn(0, id, spawn_point_for(id)))
     if "--host" in OS.get_cmdline_user_args():
-        Net.host(NetENetTransport.new(), {"port": 47000})
+        Roomcode.host(NetENetTransport.new(), {"port": 47000})
     else:
-        Net.join(NetENetTransport.new(), {"address": "127.0.0.1", "port": 47000})
+        Roomcode.join(NetENetTransport.new(), {"address": "127.0.0.1", "port": 47000})
 ```
 
 Run two instances (Debug > Customize Run Instances lets you give one the `host` feature tag and
@@ -85,14 +85,14 @@ npx wrangler deploy          # prints https://<name>.<you>.workers.dev
 ./setup_turn.sh              # optional: a TURN key so hard NATs relay instead of failing
 ```
 
-Put the URL in `project.godot` as `netkit/signal_url="wss://<name>.<you>.workers.dev"`. Then:
+Put the URL in `project.godot` as `roomcode/signal_url="wss://<name>.<you>.workers.dev"`. Then:
 
 ```gdscript
-Net.host(NetWebRTCTransport.new())                      # room_created(code) fires on the transport
-Net.join(NetWebRTCTransport.new(), {"code": "ABC123"})
+Roomcode.host(NetWebRTCTransport.new())                      # room_created(code) fires on the transport
+Roomcode.join(NetWebRTCTransport.new(), {"code": "ABC123"})
 ```
 
-Show the code from `Net.transport.room_created` in your lobby; the friend types it in. The same
+Show the code from `Roomcode.transport.room_created` in your lobby; the friend types it in. The same
 build exported for the web joins the same rooms (see `docs/web-demo.md`).
 
 ## 6. Steam lobbies (5 minutes)
@@ -101,9 +101,9 @@ With GodotSteam installed and Steam running (App ID 480 for development, `steam_
 project root):
 
 ```gdscript
-Net.host(NetSteamTransport.new(), {"lobby_type": "friends", "max_peers": 8})
-Net.transport.invite_overlay()                          # Shift+Tab invite dialog
-Net.join(NetSteamTransport.new(), {"code": str(lobby_id)})
+Roomcode.host(NetSteamTransport.new(), {"lobby_type": "friends", "max_peers": 8})
+Roomcode.transport.invite_overlay()                          # Shift+Tab invite dialog
+Roomcode.join(NetSteamTransport.new(), {"code": str(lobby_id)})
 ```
 
 Handle `Steam.join_requested` and `NetSteamTransport.launch_lobby_from_args()` so overlay invites
@@ -113,11 +113,11 @@ and "Join Game" work; `sample/main.gd` shows the six lines.
 
 - Game state: a **NetState** child holds replicated key/values with `changed` signals; list
   parent properties in `sync_properties` to mirror them for free.
-- Named events: `Net.send_event("round_start", [3])` and `Net.on_event("round_start", cb)`.
+- Named events: `Roomcode.send_event("round_start", [3])` and `Roomcode.on_event("round_start", cb)`.
 - Death and spectating: `NetPlayer.kill()` / `respawn()`, a **NetSpectator** node.
 - Lobby UI: a **NetLobby** panel with ready flags, kick and start.
-- Reconnect: call `Net.load_identity()` once at startup so a crashed player comes back as
-  themselves; the host gets `peer_rejoined` and `Net.persist(id)` still holds their score.
+- Reconnect: call `Roomcode.load_identity()` once at startup so a crashed player comes back as
+  themselves; the host gets `peer_rejoined` and `Roomcode.persist(id)` still holds their score.
 
 `docs/api.md` lists every member; `docs/concepts.md` explains the design; `AGENTS.md` lists the
 invariants.

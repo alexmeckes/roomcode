@@ -6,7 +6,7 @@ extends NetEntity
 
 @export var head_path: NodePath = ^"Head"
 @export var hand_path: NodePath = ^"Head/Camera/Hand"
-@export var respawn_on_fall := true   ## owner: leaving netkit/world_bound teleports back to the spawn point
+@export var respawn_on_fall := true   ## owner: leaving roomcode/world_bound teleports back to the spawn point
 
 signal alive_changed(alive: bool)   ## every peer
 signal died()                       ## every peer (owner: after kill())
@@ -31,11 +31,11 @@ func _ready() -> void:
 	super()
 	head = body.get_node_or_null(head_path) as Node3D
 	if head == null:
-		push_warning("netkit: NetPlayer on %s has no head at %s; pitch will not replicate (set head_path)" % [body.name, head_path])
+		push_warning("roomcode: NetPlayer on %s has no head at %s; pitch will not replicate (set head_path)" % [body.name, head_path])
 	if body.get_node_or_null(hand_path) == null:
-		push_warning("netkit: NetPlayer on %s has no hand at %s; held props cannot attach (set hand_path)" % [body.name, hand_path])
+		push_warning("roomcode: NetPlayer on %s has no hand at %s; held props cannot attach (set hand_path)" % [body.name, hand_path])
 	if not (body is CharacterBody3D):
-		push_warning("netkit: NetPlayer expects a CharacterBody3D parent; %s is a %s" % [body.name, body.get_class()])
+		push_warning("roomcode: NetPlayer expects a CharacterBody3D parent; %s is a %s" % [body.name, body.get_class()])
 	spawn_position = body.global_position
 	for c in body.get_children():
 		if c is NetAnimation:

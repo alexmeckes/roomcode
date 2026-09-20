@@ -20,7 +20,7 @@ static func find_for(node: Node) -> NetSession:
 			return n
 		n = n.get_parent()
 	var root := (Engine.get_main_loop() as SceneTree).root
-	var auto := root.get_node_or_null("Net")
+	var auto := root.get_node_or_null("Roomcode")
 	return auto as NetSession
 
 func _init() -> void:

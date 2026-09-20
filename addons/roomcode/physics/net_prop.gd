@@ -19,7 +19,7 @@ const MAX_RELEASE_MS := 6000.0
 const SMOOTH_RATE := 12.0
 
 @export var heavy := false   ## co-carry: host-simulated springs instead of riding one hand
-@export var respawn_at_home := true   ## leaving netkit/world_bound puts it back where it started, at rest
+@export var respawn_at_home := true   ## leaving roomcode/world_bound puts it back where it started, at rest
 
 signal out_of_bounds()   ## the authority noticed it fell out; it is on its way home
 

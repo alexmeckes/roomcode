@@ -4,8 +4,8 @@ extends PanelContainer
 ## toggle, Start (host), Leave, and Invite when the transport supports it. Built in code so it works
 ## with any theme; restyle by giving it a theme or subclassing. Show and hide it yourself.
 ##
-## Signals tell the game what the buttons mean: start_pressed is where you call Net.change_level(...)
-## or spawn everyone; leave_pressed is where you call Net.leave().
+## Signals tell the game what the buttons mean: start_pressed is where you call Roomcode.change_level(...)
+## or spawn everyone; leave_pressed is where you call Roomcode.leave().
 
 signal start_pressed()
 signal leave_pressed()

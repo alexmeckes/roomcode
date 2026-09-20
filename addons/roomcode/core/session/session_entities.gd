@@ -30,10 +30,10 @@ func _level() -> Node:
 ## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity.
 func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity:
 	if not is_host:
-		push_error("netkit: only the host spawns")
+		push_error("roomcode: only the host spawns")
 		return null
 	if spawnable_scenes.is_empty():
-		push_error("netkit: spawn() but `spawnable_scenes` is empty; list your player/prop scenes there (the index is what goes on the wire)")
+		push_error("roomcode: spawn() but `spawnable_scenes` is empty; list your player/prop scenes there (the index is what goes on the wire)")
 		return null
 	var id := registry.alloc_dynamic_id()
 	var e := _instantiate(scene_index, id, owner, position, args)
@@ -70,12 +70,12 @@ func _spawn_packet(id: int) -> PackedByteArray:
 
 func _instantiate(scene_index: int, id: int, owner: int, position: Vector3, args: PackedByteArray) -> NetEntity:
 	if scene_index < 0 or scene_index >= spawnable_scenes.size():
-		push_error("netkit: bad spawnable scene index %d" % scene_index)
+		push_error("roomcode: bad spawnable scene index %d" % scene_index)
 		return null
 	var node := spawnable_scenes[scene_index].instantiate()
 	var e := _find_entity_child(node)
 	if e == null:
-		push_error("netkit: spawnable scene %d (%s) needs a NetEntity (NetPlayer, NetProp, NetState...) as a direct child of its root" % [scene_index, spawnable_scenes[scene_index].resource_path])
+		push_error("roomcode: spawnable scene %d (%s) needs a NetEntity (NetPlayer, NetProp, NetState...) as a direct child of its root" % [scene_index, spawnable_scenes[scene_index].resource_path])
 		node.queue_free()
 		return null
 	e.net_id = id

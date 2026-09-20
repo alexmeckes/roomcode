@@ -1,7 +1,7 @@
 class_name NetWebRTCTransport
 extends NetTransport
 ## WebRTC in star topology: guests connect to the host only; SceneMultiplayer relays through the host.
-## Signaling and ICE servers come from the netkit Worker (infra/signaling). Desktop builds need the
+## Signaling and ICE servers come from the roomcode Worker (infra/signaling). Desktop builds need the
 ## official webrtc-native GDExtension; web builds use the browser's WebRTC.
 
 const DEFAULT_SIGNAL_URL := "ws://127.0.0.1:8787"
@@ -67,7 +67,7 @@ func path_info() -> String:
 		parts.append("%s %s" % [side, "/".join(kinds) if not kinds.is_empty() else "-"])
 	return "ice " + ", ".join(parts)
 
-## opts: signal_url (project setting netkit/signal_url), ice_policy ("all"|"relay"), plus lag-sim keys.
+## opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), plus lag-sim keys.
 ## room_created(code) fires once the Worker answers.
 func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
@@ -154,7 +154,7 @@ func _new_connection(remote: int) -> WebRTCPeerConnection:
 		config["iceTransportPolicy"] = "relay"
 	var err := c.initialize(config)
 	if err != OK:
-		push_error("netkit: WebRTCPeerConnection.initialize failed (%d); is the webrtc-native extension installed?" % err)
+		push_error("roomcode: WebRTCPeerConnection.initialize failed (%d); is the webrtc-native extension installed?" % err)
 		return null
 	c.session_description_created.connect(func(type: String, sdp: String):
 		c.set_local_description(type, sdp)
@@ -240,4 +240,4 @@ func _count_candidate(remote: int, side: String, typ: String) -> void:
 
 func _print_path(id: int) -> void:
 	var st: Dictionary = ice_stats.get(id, {"local": {}, "remote": {}})
-	print("netkit webrtc: peer %d connected (ice policy %s); candidates local %s remote %s" % [id, ice_policy, st["local"], st["remote"]])
+	print("roomcode webrtc: peer %d connected (ice policy %s); candidates local %s remote %s" % [id, ice_policy, st["local"], st["remote"]])

@@ -18,9 +18,9 @@ func _ready() -> void:
 	camera = _body.get_node_or_null(camera_path) as Camera3D
 	hand = _body.get_node_or_null(hand_path) as Node3D
 	if camera == null:
-		push_warning("netkit: NetGrabber on %s has no Camera3D at %s (set camera_path); aim_prop() will find nothing" % [_body.name, camera_path])
+		push_warning("roomcode: NetGrabber on %s has no Camera3D at %s (set camera_path); aim_prop() will find nothing" % [_body.name, camera_path])
 	if hand == null:
-		push_warning("netkit: NetGrabber on %s has no hand at %s (set hand_path)" % [_body.name, hand_path])
+		push_warning("roomcode: NetGrabber on %s has no hand at %s (set hand_path)" % [_body.name, hand_path])
 	# Let go when the player dies or falls out of the world; the prop then finds its own way home.
 	for c in _body.get_children():
 		if c is NetPlayer:

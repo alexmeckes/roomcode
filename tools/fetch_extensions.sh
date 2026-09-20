@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the optional GDExtensions netkit can use. They are not committed (binaries, 30-120 MB).
+# Downloads the optional GDExtensions roomcode can use. They are not committed (binaries, 30-120 MB).
 #   webrtc-native  (godotengine/webrtc-native 1.2.1)   -> addons/webrtc_native/
 #   TwoVoIP        (goatchurchprime/two-voip-godot-4 v6.5) -> addons/twovoip/
 #   GodotSteam     (godotsteam 4.22.1 GDExtension)       -> addons/godotsteam/

@@ -6,10 +6,10 @@ extends NetSessionBase
 ## Host: switch every peer to levels[index]. Peers load, report ready, then level_ready fires.
 func change_level(index: int) -> void:
 	if not is_host:
-		push_warning("netkit: only the host changes levels")
+		push_warning("roomcode: only the host changes levels")
 		return
 	if index < 0 or index >= levels.size():
-		push_error("netkit: change_level(%d) but `levels` has %d entries" % [index, levels.size()])
+		push_error("roomcode: change_level(%d) but `levels` has %d entries" % [index, levels.size()])
 		return
 	level_generation += 1
 	for id in peers:
@@ -35,7 +35,7 @@ func load_level(index: int) -> void:
 
 func _load_level_locally(index: int, generation: int) -> void:
 	if level_container == null:
-		push_error("netkit: level_container not set")
+		push_error("roomcode: level_container not set")
 		return
 	if level_root and is_instance_valid(level_root) and level_root.get_parent() == level_container:
 		level_root.free()   # immediate, so every entity unregisters before the new scene numbers itself
@@ -70,7 +70,7 @@ func _on_level_ready(from: int, r: NetPacketReader) -> void:
 	if generation != level_generation:
 		return  # stale: the peer answered an older change
 	if peer_sig != 0 and peer_sig != registry.static_signature():
-		push_error("netkit: peer %d (%s) readied a different set of static entities than the host (theirs %08x, ours %08x); ids will not line up. Host has: %s" % [from, peers[from].get("name", ""), peer_sig, registry.static_signature(), registry.static_listing()])
+		push_error("roomcode: peer %d (%s) readied a different set of static entities than the host (theirs %08x, ours %08x); ids will not line up. Host has: %s" % [from, peers[from].get("name", ""), peer_sig, registry.static_signature(), registry.static_listing()])
 	_replay_spawns_to(from)   # dynamic entities the peer missed while loading
 	peers[from]["state"] = PeerState.IN_GAME
 	if not peers[from].get("joined", false):
@@ -123,7 +123,7 @@ func _send_level_ready(generation: int) -> void:
 func _check_static_signature(host_sig: int) -> void:
 	var mine := registry.static_signature()
 	if host_sig != 0 and mine != host_sig:
-		push_error("netkit: static entity order differs from the host (mine %08x, host %08x). Entities here: %s" % [mine, host_sig, registry.static_listing()])
+		push_error("roomcode: static entity order differs from the host (mine %08x, host %08x). Entities here: %s" % [mine, host_sig, registry.static_listing()])
 
 ## Entities layer: replay every dynamic spawn to a peer that just entered the level.
 func _replay_spawns_to(_peer: int) -> void:

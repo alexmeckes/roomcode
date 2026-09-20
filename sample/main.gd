@@ -19,32 +19,32 @@ var lobby: NetLobby
 
 func _ready() -> void:
 	_setup_input()
-	Net.level_container = $World
-	Net.levels = [warehouse_scene]
-	Net.load_level(0)
-	Net.spawnable_scenes = [player_scene]
-	Net.peer_joined.connect(_on_peer_joined)
-	Net.peer_rejoined.connect(func(id: int, prev: int): print("main: peer %d rejoined (was %d), score %d" % [id, prev, int(Net.persist(id).get("score", 0))]))
-	Net.level_ready.connect(_on_level_ready)
-	Net.session_ended.connect(_on_session_ended)
+	Roomcode.level_container = $World
+	Roomcode.levels = [warehouse_scene]
+	Roomcode.load_level(0)
+	Roomcode.spawnable_scenes = [player_scene]
+	Roomcode.peer_joined.connect(_on_peer_joined)
+	Roomcode.peer_rejoined.connect(func(id: int, prev: int): print("main: peer %d rejoined (was %d), score %d" % [id, prev, int(Roomcode.persist(id).get("score", 0))]))
+	Roomcode.level_ready.connect(_on_level_ready)
+	Roomcode.session_ended.connect(_on_session_ended)
 	# Score: a client tells the host it threw; the host owns the scoreboard (NetState in the level)
-	# and keeps each identity's score in Net.persist so a reconnecting player gets it back.
-	Net.on_event("threw", _on_threw_event)
-	Net.event_received.connect(func(n: String, args: Array, from: int): if n == "threw": _last_threw_from = from)
+	# and keeps each identity's score in Roomcode.persist so a reconnecting player gets it back.
+	Roomcode.on_event("threw", _on_threw_event)
+	Roomcode.event_received.connect(func(n: String, args: Array, from: int): if n == "threw": _last_threw_from = from)
 	# Lobby panel (Tab): members, ready flags, kick, and Start reloads the level for everyone.
 	lobby = NetLobby.new()
 	lobby.name = "Lobby"
 	lobby.visible = false
 	lobby.position = Vector2(12, 200)
-	lobby.start_pressed.connect(func(): if Net.is_host: Net.change_level(0); lobby.visible = false)
-	lobby.leave_pressed.connect(func(): Net.leave("left"); lobby.visible = false)
+	lobby.start_pressed.connect(func(): if Roomcode.is_host: Roomcode.change_level(0); lobby.visible = false)
+	lobby.leave_pressed.connect(func(): Roomcode.leave("left"); lobby.visible = false)
 	$HUD.add_child(lobby)
 	# Steam invites: launched from the overlay (+connect_lobby <id>) or accepted while running.
 	var launch_lobby := NetSteamTransport.launch_lobby_from_args() if NetSteamTransport.is_available() else 0
 	if NetSteamTransport.is_available():
 		Engine.get_singleton("Steam").join_requested.connect(func(lobby: int, _friend: int):
-			if Net.active:
-				Net.leave("joining_invite")
+			if Roomcode.active:
+				Roomcode.leave("joining_invite")
 			opts["transport"] = "steam"
 			opts["code"] = str(lobby)
 			opts.erase("host")
@@ -88,13 +88,13 @@ func _options() -> Dictionary:
 	}
 
 func _host() -> void:
-	Net.player_name = String(opts.get("name", "host"))
-	var err := Net.host(_make_transport(), _options())
+	Roomcode.player_name = String(opts.get("name", "host"))
+	var err := Roomcode.host(_make_transport(), _options())
 	if err != OK:
 		push_error("host failed: %d" % err)
 
 func _join() -> void:
-	Net.player_name = String(opts.get("name", "client"))
+	Roomcode.player_name = String(opts.get("name", "client"))
 	var o := _options()
 	var j = opts.get("join", true)
 	o["address"] = String(j) if j is String else "127.0.0.1"
@@ -102,12 +102,12 @@ func _join() -> void:
 		o["code"] = String(j)  # --join=ROOMCODE
 	if o["code"] == "" and j is String and String(j).is_valid_int() and String(j).length() > 8:
 		o["code"] = String(j)  # --join=<steam lobby id>
-	var err := Net.join(_make_transport(), o)
+	var err := Roomcode.join(_make_transport(), o)
 	if err != OK:
 		push_error("join failed: %d" % err)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB and Net.active:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB and Roomcode.active:
 		lobby.visible = not lobby.visible
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if lobby.visible else Input.MOUSE_MODE_CAPTURED
@@ -115,13 +115,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _spawn_slot(id: int) -> int:
 	# A returning player keeps their slot; otherwise slots go by join order, never by peer id:
 	# random ids collide modulo the slot count and two capsules spawned inside each other cannot move.
-	var p := Net.persist(id)
+	var p := Roomcode.persist(id)
 	if p.has("slot"):
 		return int(p["slot"])
 	var used := {}
-	for other in Net.peers:
-		if other != id and Net.persist(other).has("slot"):
-			used[int(Net.persist(other)["slot"])] = true
+	for other in Roomcode.peers:
+		if other != id and Roomcode.persist(other).has("slot"):
+			used[int(Roomcode.persist(other)["slot"])] = true
 	var slot := 0
 	while used.has(slot):
 		slot += 1
@@ -129,11 +129,11 @@ func _spawn_slot(id: int) -> int:
 	return slot
 
 func scoreboard() -> NetState:
-	return Net.level_root.get_node_or_null("Scoreboard/NetState") as NetState if Net.level_root else null
+	return Roomcode.level_root.get_node_or_null("Scoreboard/NetState") as NetState if Roomcode.level_root else null
 
 ## Host: a peer reports a throw. Trusting it is fine for a sample; a real game validates.
 func _on_threw_event(_prop_id: int) -> void:
-	if not Net.is_host:
+	if not Roomcode.is_host:
 		return
 	var from := _last_threw_from
 	var sb := scoreboard()
@@ -142,33 +142,33 @@ func _on_threw_event(_prop_id: int) -> void:
 	var key := "score:%d" % from
 	var score := int(sb.get_value(key, 0)) + 1
 	sb.set_value(key, score)
-	Net.persist(from)["score"] = score
+	Roomcode.persist(from)["score"] = score
 
-## Godot's own @rpc keeps working next to netkit's replication (same SceneMultiplayer).
+## Godot's own @rpc keeps working next to roomcode's replication (same SceneMultiplayer).
 @rpc("any_peer", "call_remote", "reliable")
 func chat(msg: String) -> void:
 	chat_log.append("%d: %s" % [multiplayer.get_remote_sender_id(), msg])
 	print("chat from %d: %s" % [multiplayer.get_remote_sender_id(), msg])
 
 func _on_peer_joined(id: int) -> void:
-	if not Net.is_host:
+	if not Roomcode.is_host:
 		return
 	# Scoreboard entry: restored from persist for a returning identity, else 0.
 	var sb := scoreboard()
 	if sb:
-		sb.set_value("score:%d" % id, int(Net.persist(id).get("score", 0)))
-		if Net.peers[id].has("rejoined_from"):
-			sb.erase("score:%d" % int(Net.peers[id]["rejoined_from"]))
-	if not Net._level_barrier_open:
-		Net.spawn(0, id, Net.level_root.spawn_point(_spawn_slot(id)))
+		sb.set_value("score:%d" % id, int(Roomcode.persist(id).get("score", 0)))
+		if Roomcode.peers[id].has("rejoined_from"):
+			sb.erase("score:%d" % int(Roomcode.peers[id]["rejoined_from"]))
+	if not Roomcode._level_barrier_open:
+		Roomcode.spawn(0, id, Roomcode.level_root.spawn_point(_spawn_slot(id)))
 
 ## Host: the level barrier opened (everyone loaded). Spawn a player for every peer in the level.
 func _on_level_ready(_index: int) -> void:
-	if not Net.is_host:
+	if not Roomcode.is_host:
 		return
-	for id in Net.peers:
-		if Net.peer_state(id) == NetSession.PeerState.IN_GAME and Net.find_player(id) == null:
-			Net.spawn(0, id, Net.level_root.spawn_point(_spawn_slot(id)))
+	for id in Roomcode.peers:
+		if Roomcode.peer_state(id) == NetSession.PeerState.IN_GAME and Roomcode.find_player(id) == null:
+			Roomcode.spawn(0, id, Roomcode.level_root.spawn_point(_spawn_slot(id)))
 
 func _on_session_ended(reason: String) -> void:
 	print("session ended: " + reason)
@@ -186,7 +186,7 @@ func _show_menu() -> void:
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(320, 0)
 	menu.add_child(box)
-	var title := Label.new(); title.text = "netkit sample"; box.add_child(title)
+	var title := Label.new(); title.text = "roomcode sample"; box.add_child(title)
 	var transport := OptionButton.new()
 	transport.add_item("ENet (LAN / localhost)"); transport.add_item("WebRTC (room code via signaling)"); transport.add_item("Steam (lobby + invites)")
 	transport.selected = {"enet": 0, "webrtc": 1, "steam": 2}.get(String(opts.get("transport", "enet")), 0)
@@ -217,8 +217,8 @@ func _show_menu() -> void:
 		_join())
 	var invite := Button.new(); invite.text = "Invite friends (Steam overlay)"; box.add_child(invite)
 	invite.pressed.connect(func():
-		if Net.transport and Net.transport.supports_invites():
-			Net.transport.invite_overlay())
+		if Roomcode.transport and Roomcode.transport.supports_invites():
+			Roomcode.transport.invite_overlay())
 	$HUD.add_child(menu)
 
 func _setup_input() -> void:

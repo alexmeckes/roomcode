@@ -1,7 +1,7 @@
 class_name NetHud
 extends CanvasLayer
 ## Debug overlay: session, RTT, bandwidth, network path, lag simulator, entity counts, peers, voice.
-## Add it to any scene; it finds the session (autoload `Net` or an ancestor NetSession). Set
+## Add it to any scene; it finds the session (autoload `Roomcode` or an ancestor NetSession). Set
 ## `extra_lines` to a Callable returning an Array of Strings for game-specific lines.
 
 @export var font_size := 14
@@ -40,10 +40,10 @@ func lines() -> Array:
 	var s := _session
 	var out := []
 	if s == null or not s.active:
-		out.append("netkit: offline")
+		out.append("roomcode: offline")
 	else:
 		var path := s.transport.path_info() if s.transport else ""
-		out.append("netkit %s  id=%d  peers=%d  tick=%d   %s%s" % ["HOST" if s.is_host else "CLIENT", s.local_id, s.peers.size(), s.time.tick, s.transport.describe() if s.transport else "", ("  [" + path + "]") if path != "" else ""])
+		out.append("roomcode %s  id=%d  peers=%d  tick=%d   %s%s" % ["HOST" if s.is_host else "CLIENT", s.local_id, s.peers.size(), s.time.tick, s.transport.describe() if s.transport else "", ("  [" + path + "]") if path != "" else ""])
 		out.append("rtt %.0f ms   in %.1f kB/s %.0f pps   out %.1f kB/s %.0f pps" % [s.time.rtt_ms, s.stats["in_bps"] / 1000.0, s.stats["in_pps"], s.stats["out_bps"] / 1000.0, s.stats["out_pps"]])
 		if s.transport and s.transport.lag_sim and s.transport.lag_sim.enabled:
 			var l := s.transport.lag_sim

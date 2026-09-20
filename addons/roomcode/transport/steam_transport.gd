@@ -37,7 +37,7 @@ static func ensure_init(app: int = DEV_APP_ID) -> bool:
 	_init_status = int(r.get("status", -1))
 	_initialized = _init_status == 0
 	if not _initialized:
-		push_warning("netkit: Steam init failed (%d): %s" % [_init_status, String(r.get("verbal", ""))])
+		push_warning("roomcode: Steam init failed (%d): %s" % [_init_status, String(r.get("verbal", ""))])
 	return _initialized
 
 ## Lobby id passed by Steam when the game was launched from an invite, else 0.
@@ -130,8 +130,8 @@ func _on_lobby_created(connect: int, id: int) -> void:
 		failed.emit("lobby_create_failed_%d" % connect)
 		return
 	lobby_id = id
-	_steam.setLobbyData(id, "netkit", str(NetSchema.PROTOCOL_VERSION))
-	_steam.setLobbyData(id, "name", String(_opts.get("name", "netkit")))
+	_steam.setLobbyData(id, "roomcode", str(NetSchema.PROTOCOL_VERSION))
+	_steam.setLobbyData(id, "name", String(_opts.get("name", "roomcode")))
 	_steam.setLobbyJoinable(id, true)
 	_steam.setRichPresence("connect", "+connect_lobby %d" % id)
 	_smp.call("host_with_lobby", id)

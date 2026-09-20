@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/../.."
 GODOT="${GODOT:-godot}"
 TRANSPORT="${TRANSPORT:-enet}"; EXTRA=""
-if [ "$TRANSPORT" = "webrtc" ]; then EXTRA="--transport=webrtc --signal=${SIGNAL_URL:-wss://netkit-signaling.alex-meckes.workers.dev}"; fi
+if [ "$TRANSPORT" = "webrtc" ]; then EXTRA="--transport=webrtc --signal=${SIGNAL_URL:-wss://signal.roomcode.dev}"; fi
 mkdir -p test/out; rm -f test/out/hq_host.jsonl test/out/hq_a.jsonl test/out/hq_b.jsonl test/out/hq.code
 perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --host --port=47540 $EXTRA --code-file=test/out/hq.code --bot=observer --log=test/out/hq_host.jsonl --kick-at=6 --leave-at=10 --exit-after=13 >test/out/hq_host.log 2>&1 &
 HP=$!

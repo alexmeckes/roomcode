@@ -21,5 +21,5 @@ echo "remote run $RUN"
 if ! gh run watch "$RUN" --exit-status >/dev/null 2>&1; then echo "remote run failed:"; gh run view "$RUN" --log 2>/dev/null | grep -i "error\|fail" | tail -20; exit 1; fi
 gh run download "$RUN" -n remote-peer-logs -D test/out/remote || exit 1
 kill $HP 2>/dev/null; wait $HP 2>/dev/null
-echo "--- path"; grep -h "netkit webrtc: peer" test/out/xnet_host.log test/out/remote/remote_client.log
+echo "--- path"; grep -h "roomcode webrtc: peer" test/out/xnet_host.log test/out/remote/remote_client.log
 python3 test/integration/compare_logs.py grab_throw test/out/xnet_host.jsonl test/out/remote/remote_client.jsonl

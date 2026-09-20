@@ -16,7 +16,7 @@ func _ready() -> void:
 	body = node as Node3D
 	session = NetSession.find_for(self)
 	if session == null:
-		push_error("netkit: %s under %s found no session. Add NetSession as an autoload named \"Net\" (addons/netkit/net.gd) or as an ancestor." % [get_class(), get_path()])
+		push_error("roomcode: %s under %s found no session. Add NetSession as an autoload named \"Roomcode\" (addons/roomcode/net.gd) or as an ancestor." % [get_class(), get_path()])
 	if session:
 		buffer.tick_dt = session.time.tick_dt
 		session.register_entity(self)

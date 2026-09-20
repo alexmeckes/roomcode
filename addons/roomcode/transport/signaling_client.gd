@@ -1,6 +1,6 @@
 class_name NetSignalingClient
 extends RefCounted
-## WebSocket client for the netkit signaling Worker (infra/signaling). Messages are JSON.
+## WebSocket client for the roomcode signaling Worker (infra/signaling). Messages are JSON.
 
 signal created(code: String, peer_id: int, ice: Array, peers: Array)
 signal joined(code: String, peer_id: int, ice: Array, peers: Array)

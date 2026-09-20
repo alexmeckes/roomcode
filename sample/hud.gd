@@ -8,7 +8,7 @@ func _ready() -> void:
 
 func _game_lines() -> Array:
 	var out := []
-	var s := Net
+	var s := Roomcode
 	if not s.active:
 		return out
 	var me := s.find_player(s.local_id)

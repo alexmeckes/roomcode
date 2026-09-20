@@ -3,7 +3,7 @@
 //   --expect-turn  exit 1 unless at least one turn:/turns: url is present (i.e. the TURN secrets are set)
 const args = process.argv.slice(2);
 const expectTurn = args.includes("--expect-turn");
-const base = (args.find((a) => !a.startsWith("--")) || process.env.SIGNAL_BASE || "wss://netkit-signaling.alex-meckes.workers.dev").replace(/\/$/, "");
+const base = (args.find((a) => !a.startsWith("--")) || process.env.SIGNAL_BASE || "wss://signal.roomcode.dev").replace(/\/$/, "");
 
 const ws = new WebSocket(base + "/create");
 const timer = setTimeout(() => { console.log("timeout waiting for 'created' from " + base); process.exit(2); }, 8000);

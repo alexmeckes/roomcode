@@ -1,4 +1,4 @@
-// netkit signaling Worker. Routes:
+// roomcode signaling Worker. Routes:
 //   GET  /                      health
 //   WS   /create                host opens a room; server replies {t:"created", code, peer:1, ice, peers}
 //   WS   /join/<CODE>           guest joins;       server replies {t:"joined",  code, peer:N, ice, peers}
@@ -58,7 +58,7 @@ function normalizeCode(raw: string): string | null {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === "/") return new Response("netkit signaling ok\n");
+    if (url.pathname === "/") return new Response("roomcode signaling ok\n");
 
     const upgrade = req.headers.get("Upgrade");
     if (url.pathname === "/create") {

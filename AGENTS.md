@@ -1,4 +1,4 @@
-# netkit — notes for agents and humans working in this repo
+# roomcode — notes for agents and humans working in this repo
 
 Godot 4.7 co-op networking addon (pure GDScript) + a Cloudflare signaling Worker + a sample game
 that doubles as the test harness. Read this, then `docs/concepts.md` (design) and `docs/api.md`
@@ -6,9 +6,9 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
 
 ## Map
 
-- `addons/netkit/` the product. Entities are child nodes: `NetProp` under a RigidBody3D, `NetPlayer`
+- `addons/roomcode/` the product. Entities are child nodes: `NetProp` under a RigidBody3D, `NetPlayer`
   + `NetGrabber` + `NetAnimation` under a CharacterBody3D, `NetState` under anything, `NetTransform`
-  under a Node3D. `net.gd` is the `Net` autoload (a `NetSession`).
+  under a Node3D. `net.gd` is the `Roomcode` autoload (a `NetSession`).
   - `core/` `NetSession` split into layers under `core/session/` (base: state, lifecycle, raw
     channel, peers, identity, kick, named events, ping → levels → entities and spawn → snapshots;
     `net_session.gd` is the top and registers handlers), `NetTime` (30 Hz tick), `NetRegistry`
@@ -22,7 +22,7 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
   `Main.opts` from the command line or the URL query, adds `bot.gd` (scripted players for the
   scenarios) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
 - `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`), its Node test,
-  `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://netkit-signaling.alex-meckes.workers.dev`.
+  `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
   (`test/integration/*.gd`), multi-process scenarios (`test/integration/scenario_*.sh` + bots +
   `compare_logs.py`), `test/run_all.sh` for everything, `test/bench/` the sizing benchmark.
@@ -49,10 +49,10 @@ second machine for `scenario_crossnet.sh`.
 1. **Static entity ids are `_ready` order.** Every peer must add the same `NetEntity` nodes in the
    same order. Adding one to a level before the props shifts every id. The session hashes the
    static set and reports a mismatch in the handshake, and the harness addresses props by id.
-2. **The session must be reachable**: an ancestor `NetSession`, or the autoload named `Net`.
-3. **Set `Net.level_root`** (where spawns go) and, if you use `Net.levels`, `Net.level_container`.
+2. **The session must be reachable**: an ancestor `NetSession`, or the autoload named `Roomcode`.
+3. **Set `Roomcode.level_root`** (where spawns go) and, if you use `Roomcode.levels`, `Roomcode.level_container`.
 4. **Spawnable scenes need a `NetEntity` as a direct child of the root**; `spawn()` sends the
-   index into `Net.spawnable_scenes`, so keep that list identical on every peer.
+   index into `Roomcode.spawnable_scenes`, so keep that list identical on every peer.
 5. **Never reference optional-extension classes statically** (`SteamMultiplayerPeer`,
    `TwovoipOpusEncoder`, `WebRTCLibPeerConnection`): use `ClassDB.class_exists` /
    `ClassDB.instantiate` and dynamic calls, or the addon fails to parse without them.

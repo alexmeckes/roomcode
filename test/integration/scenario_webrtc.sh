@@ -24,5 +24,5 @@ CODE=$(cat test/out/room.code); echo "room code $CODE (ice policy $ICE)"
 perl -e 'alarm shift; exec @ARGV' 45 "$GODOT" --headless --path . -- --join --transport=webrtc --signal=$SIGNAL_URL --code="$CODE" --ice=$ICE --lag="$LAG" --loss="$LOSS" --jitter="$JITTER" --bot=grab_throw --log=test/out/rtc_client.jsonl --exit-after=16 >test/out/rtc_client.log 2>&1 &
 CP=$!; wait $CP; wait $HP
 grep -hE "SCRIPT ERROR|ERROR: (?!1 resources)" test/out/rtc_host.log test/out/rtc_client.log 2>/dev/null | grep -v "resources still\|ObjectDB" | head -8
-grep -h "netkit webrtc: peer" test/out/rtc_host.log test/out/rtc_client.log
+grep -h "roomcode webrtc: peer" test/out/rtc_host.log test/out/rtc_client.log
 python3 test/integration/compare_logs.py grab_throw test/out/rtc_host.jsonl test/out/rtc_client.jsonl
