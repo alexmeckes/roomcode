@@ -102,6 +102,20 @@ async function main() {
   ok(await expectError("/join/ZZZZZZ", "no_such_room"), "unknown code: error no_such_room");
   ok(await expectRejected("/join/bad!"), "malformed code rejected");
 
+  console.log("== metering");
+  const mh = await connect("/create?app=testapp");
+  const mc = await mh.next();
+  const mg = await connect(`/join/${mc.code}`);
+  await mg.next(); await mh.next();
+  await new Promise((r) => setTimeout(r, 2200));
+  mh.ws.close();                                   // host leaves: the room closes and reports
+  await new Promise((r) => setTimeout(r, 800));
+  const httpBase = BASE.replace(/^ws/, "http");
+  const usage = await (await fetch(`${httpBase}/usage?app=testapp`)).json();
+  const month = Object.keys(usage)[0];
+  ok(month && usage[month].rooms >= 1 && usage[month].seconds >= 2, `usage for testapp: ${JSON.stringify(usage)}`);
+  ok((await fetch(`${httpBase}/usage`)).status === 400, "usage without an app key is refused");
+
   console.log("== room cap / flood / rate limit");
   const h2 = await connect("/create?max=2");
   const c2 = await h2.next();
@@ -132,7 +146,10 @@ async function main() {
 let dev = null;
 let out = "";
 if (!REMOTE) {
-  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "CREATE_LIMIT_PER_MIN:6", "--ip", "127.0.0.1"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
+  // Fresh state every run: the Limiter and Usage objects would otherwise remember the last run.
+  const state = new URL("../.wrangler/test-state", import.meta.url).pathname;
+  await import("node:fs/promises").then((fs) => fs.rm(state, { recursive: true, force: true }));
+  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "CREATE_LIMIT_PER_MIN:6", "--ip", "127.0.0.1", "--persist-to", state], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"] });
   const ready = new Promise((resolve) => {
     dev.stdout.on("data", (d) => { out += d; if (/Ready on/.test(out)) resolve(true); });
     dev.stderr.on("data", (d) => { out += d; });

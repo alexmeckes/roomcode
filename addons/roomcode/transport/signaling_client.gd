@@ -17,8 +17,11 @@ var _ws := WebSocketPeer.new()
 var _done := false
 var _ever_open := false
 
-func connect_create(url: String) -> Error:
-	return _ws.connect_to_url(url.trim_suffix("/") + "/create")
+func connect_create(url: String, app_key: String = "", max_peers: int = 8) -> Error:
+	var q := "?max=%d" % max_peers
+	if app_key != "":
+		q += "&app=" + app_key.uri_encode()
+	return _ws.connect_to_url(url.trim_suffix("/") + "/create" + q)
 
 func connect_join(url: String, code: String) -> Error:
 	return _ws.connect_to_url(url.trim_suffix("/") + "/join/" + code.strip_edges().to_upper())

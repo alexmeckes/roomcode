@@ -76,5 +76,9 @@ static func interpolation_delay_ticks() -> int:
 static func signal_url() -> String:
 	return String(ProjectSettings.get_setting("roomcode/signal_url", "ws://127.0.0.1:8787"))
 
+## App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
+static func app_key() -> String:
+	return String(ProjectSettings.get_setting("roomcode/app_key", ""))
+
 static func snapshot_byte_cap() -> int:
 	return int(ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200))

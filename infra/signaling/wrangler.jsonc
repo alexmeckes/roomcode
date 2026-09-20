@@ -7,12 +7,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
-      { "name": "LIMITER", "class_name": "Limiter" }
+      { "name": "LIMITER", "class_name": "Limiter" },
+      { "name": "USAGE", "class_name": "Usage" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
-    { "tag": "v2", "new_sqlite_classes": ["Limiter"] }
+    { "tag": "v2", "new_sqlite_classes": ["Limiter"] },
+    { "tag": "v3", "new_sqlite_classes": ["Usage"] }
   ],
   // Per-IP limits per minute (override with --var for tests).
   "vars": { "CREATE_LIMIT_PER_MIN": "30", "JOIN_LIMIT_PER_MIN": "120" },

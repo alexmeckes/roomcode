@@ -1,6 +1,7 @@
 // One Durable Object per room code. Uses the WebSocket Hibernation API so an idle room costs nothing.
 // Peer ids follow Godot's MultiplayerPeer convention: the host is 1, guests are 2, 3, ...
 import { wsError, type Env } from "./index";
+import { monthKey } from "./usage";
 
 interface Meta {
   code: string;
@@ -8,6 +9,9 @@ interface Meta {
   open: boolean;
   created: number;
   max: number;
+  app: string;            // app key for metering ("anonymous" when none)
+  activeSince?: number;   // set while two or more peers are connected
+  accum: number;          // seconds with two or more peers, not yet reported
 }
 
 interface Attachment {
@@ -86,7 +90,8 @@ export class Room {
       // Fresh room (or reuse of a dead one): close any stragglers.
       for (const ws of this.state.getWebSockets()) { try { ws.close(4001, "room reset"); } catch {} }
       const max = Math.min(64, Math.max(2, Number(url.searchParams.get("max") ?? 8) || 8));
-      meta = { code, next: 2, open: true, created: Date.now(), max };
+      const app = decodeURIComponent(url.searchParams.get("app") ?? "anonymous");
+      meta = { code, next: 2, open: true, created: Date.now(), max, app, accum: 0 };
       await this.state.storage.put("meta", meta);
       await this.state.storage.deleteAlarm();
       peer = 1;
@@ -109,8 +114,25 @@ export class Room {
     const peers = this.peerIds();
     server.send(JSON.stringify({ t: peer === 1 ? "created" : "joined", code, peer, ice, peers }));
     if (peer !== 1) this.send(1, { t: "peer_joined", peer });
+    await this.account();
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** A session-hour is a room with at least two peers connected, prorated by the second. */
+  private async account(closing = false): Promise<void> {
+    const meta = await this.meta();
+    if (!meta) return;
+    const n = this.peerIds().length;
+    const now = Date.now();
+    if (n >= 2 && !meta.activeSince) meta.activeSince = now;
+    if ((n < 2 || closing) && meta.activeSince) { meta.accum += (now - meta.activeSince) / 1000; meta.activeSince = undefined; }
+    if (closing) {
+      const stub = this.env.USAGE.get(this.env.USAGE.idFromName(meta.app ?? "anonymous"));
+      try { await stub.fetch(`https://usage/add?month=${monthKey()}&seconds=${Math.round(meta.accum)}&rooms=1`, { method: "POST" }); } catch {}
+      meta.accum = 0;
+    }
+    await this.state.storage.put("meta", meta);
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -179,18 +201,21 @@ export class Room {
     if (peer === undefined || att?.gone) return;  // announce a departure exactly once
     ws.serializeAttachment({ ...att, gone: true } as Attachment);
     if (peer === 1) {
-      // Host gone: the session is over for everyone.
+      // Host gone: the session is over for everyone. Close the room first so a join that races
+      // the cleanup below is refused, then tell everyone, then report usage.
+      const meta = await this.meta();
+      if (meta) { meta.open = false; await this.state.storage.put("meta", meta); }
       this.broadcast({ t: "closed", reason: "host_left" }, 1);
       for (const s of this.state.getWebSockets()) {
         const a = s.deserializeAttachment() as Attachment | null;
         if (a && a.peer !== 1) s.serializeAttachment({ ...a, gone: true } as Attachment);
         try { s.close(4002, "host left"); } catch {}
       }
-      const meta = await this.meta();
-      if (meta) { meta.open = false; await this.state.storage.put("meta", meta); }
+      await this.account(true);
       await this.state.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
     } else {
       this.broadcast({ t: "peer_left", peer }, peer);
+      await this.account();
     }
   }
 

@@ -29,6 +29,7 @@ interpolation_delay_ticks=3
 world_bound=300.0
 snapshot_byte_cap=1200
 signal_url="wss://signal.roomcode.dev"
+app_key="roomcode-sample"
 
 [steam]
 

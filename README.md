@@ -16,6 +16,13 @@ multi-process scenarios that also run in CI, and the WebRTC path has been exerci
 networks. The Steam transport is written but untested end to end: it needs two Steam accounts on two
 machines, and the Steam client on the build machine kept exiting during development.
 
+## License and pricing
+
+The addon and the signaling Worker are MIT (see `LICENSE`). The hosted signaling and relay at
+`signal.roomcode.dev` will have a free tier of 1,000 session-hours a month and usage pricing
+above it; `PRICING.md` has the numbers, the comparison, and the promise that the free version
+is the whole addon.
+
 ## Run the sample
 
 Open the project in Godot 4.7 and press Play, or from a shell:

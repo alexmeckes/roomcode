@@ -69,6 +69,7 @@ a .tres, or build in code. Dictionaries with the same keys still work everywhere
 - `address` = `"127.0.0.1"` — join only
 - `max_peers` = `16` — host only (Steam: lobby size, default 8 there)
 - `signal_url` = `""` — empty = project setting roomcode/signal_url
+- `app_key` = `""` — empty = project setting roomcode/app_key (usage metering on Roomcode Cloud)
 - `code` = `""` — join: 6-character room code, or a Steam lobby id
 - `lag_sim` = `true` — wrap the peer so the settings below apply (zero = pass-through)
 - `latency_ms` = `0.0` — one-way
@@ -245,6 +246,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static tick_rate() -> int`
 - `static interpolation_delay_ticks() -> int`
 - `static signal_url() -> String` — Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
+- `static app_key() -> String` — App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
 - `static snapshot_byte_cap() -> int`
 
 ## NetSessionBase
@@ -644,7 +646,7 @@ WebSocket client for the roomcode signaling Worker (infra/signaling). Messages a
 
 **Methods**
 
-- `connect_create(url: String) -> Error`
+- `connect_create(url: String, app_key: String = "", max_peers: int = 8) -> Error`
 - `connect_join(url: String, code: String) -> Error`
 - `is_open() -> bool`
 - `send(d: Dictionary) -> void`
@@ -700,7 +702,7 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 - `supports_invites() -> bool` — No.
 - `kick(id: int) -> void` — Host: evict the peer from the signaling room too.
 - `path_info() -> String` — What ICE had to work with. webrtc-native does not expose the selected pair, so with policy "all" this reports the candidate types exchanged; "relay" means every packet is relayed.
-- `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), plus lag-sim keys. room_created(code) fires once the Worker answers.
+- `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage metering; project setting roomcode/app_key), max_peers (room cap, 8), plus lag-sim keys. room_created(code) fires once the Worker answers.
 - `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), signal_url, ice_policy, plus lag-sim keys.
 - `poll() -> void` — Pumps the signaling WebSocket; the session calls this every frame.
 - `leave() -> void` — Close signaling and every peer connection.

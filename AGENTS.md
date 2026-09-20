@@ -26,6 +26,9 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
   (`test/integration/*.gd`), multi-process scenarios (`test/integration/scenario_*.sh` + bots +
   `compare_logs.py`), `test/run_all.sh` for everything, `test/bench/` the sizing benchmark.
+- `PRICING.md` the business model: MIT addon, open self-hostable Worker, hosted Cloud metered
+  in session-hours (a room with two or more peers). The Worker meters per app key (`/create?app=`,
+  `GET /usage?app=`); nothing is enforced yet.
 - `tools/` `fetch_extensions.sh` (webrtc-native, TwoVoIP, GodotSteam into `addons/`, git-ignored),
   `gen_api_docs.py` (regenerate `docs/api.md` after editing doc comments).
 

@@ -67,7 +67,8 @@ func path_info() -> String:
 		parts.append("%s %s" % [side, "/".join(kinds) if not kinds.is_empty() else "-"])
 	return "ice " + ", ".join(parts)
 
-## opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), plus lag-sim keys.
+## opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage
+## metering; project setting roomcode/app_key), max_peers (room cap, 8), plus lag-sim keys.
 ## room_created(code) fires once the Worker answers.
 func host(opts: Dictionary = {}) -> Error:
 	_opts = opts
@@ -75,7 +76,7 @@ func host(opts: Dictionary = {}) -> Error:
 	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
 	ice_policy = String(opts.get("ice_policy", "all"))
 	_connect_signals()
-	return signaling.connect_create(signal_url)
+	return signaling.connect_create(signal_url, String(opts.get("app_key", NetSchema.app_key())), int(opts.get("max_peers", 8)))
 
 ## opts: code (6 characters), signal_url, ice_policy, plus lag-sim keys.
 func join(opts: Dictionary = {}) -> Error:

@@ -13,6 +13,7 @@ extends Resource
 
 @export_group("WebRTC")
 @export var signal_url := ""           ## empty = project setting roomcode/signal_url
+@export var app_key := ""              ## empty = project setting roomcode/app_key (usage metering on Roomcode Cloud)
 @export var code := ""                 ## join: 6-character room code, or a Steam lobby id
 @export_enum("all", "relay") var ice_policy := "all"   ## "relay" forces every packet through TURN
 
@@ -34,6 +35,8 @@ func to_dict() -> Dictionary:
 	}
 	if signal_url != "":
 		d["signal_url"] = signal_url
+	if app_key != "":
+		d["app_key"] = app_key
 	return d
 
 ## Accepts a NetOptions, a Dictionary, or null; always returns a Dictionary the transports read.
