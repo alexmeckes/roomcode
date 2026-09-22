@@ -28,6 +28,14 @@ const JITTER_FRAMES := 3   ## hold playback until this many frames are buffered 
 signal talking_changed(peer: int, talking: bool, radio: bool)
 signal packet_received(peer: int, bytes: int)
 
+## Optional: where a talker's proximity voice plays. `func(peer: int) -> Node3D`; return null to
+## fall back to the default (the peer's NetPlayer head, else its body). Games whose avatar is not a
+## NetPlayer, or whose dead players speak from somewhere else, set this.
+var anchor_for: Callable
+## Optional: the audio bus for a talker's proximity voice. `func(peer: int) -> StringName`; return
+## &"" for "Master". Re-evaluated every frame, so a player can move to a reverb bus when they die.
+var bus_for: Callable
+
 var session: NetSession
 var available := false
 var capturing := false
@@ -260,10 +268,28 @@ func _output_for(peer: int) -> Dictionary:
 
 func _update_output_positions() -> void:
 	for peer in _outputs:
-		var p := session.find_player(peer)
-		if p and p.body:
-			var head: Node3D = p.head if p.head else p.body
-			(_outputs[peer]["player"] as Node3D).global_position = head.global_position
+		var player: AudioStreamPlayer3D = _outputs[peer]["player"]
+		var anchor := _anchor(peer)
+		if anchor:
+			player.global_position = anchor.global_position
+		if bus_for.is_valid():
+			var bus := StringName(bus_for.call(peer))
+			if bus == &"" or AudioServer.get_bus_index(bus) < 0:
+				bus = &"Master"
+			if player.bus != bus:
+				player.bus = bus
+
+func _anchor(peer: int) -> Node3D:
+	if anchor_for.is_valid():
+		var n = anchor_for.call(peer)
+		if n is Node3D and is_instance_valid(n) and (n as Node3D).is_inside_tree():
+			return n
+	if session == null:
+		return null
+	var p := session.find_player(peer)
+	if p and p.body:
+		return p.head if p.head else p.body
+	return null
 
 func _on_peer_left(peer: int) -> void:
 	if _outputs.has(peer):
