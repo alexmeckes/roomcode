@@ -3,11 +3,12 @@
 # often the priority accumulator had to defer entries. Pass: host upload under 1.3 Mbps averaged over
 # the walk, no script errors, both processes exit cleanly.
 cd "$(dirname "$0")/../.."
-GODOT="${GODOT:-godot}"; PROPS="${PROPS:-200}"; LAG="${LAG:-100}"
+# PORT is the ENet base port (default 47000); this scenario listens on PORT + 800.
+GODOT="${GODOT:-godot}"; PORT="${PORT:-47000}"; PROPS="${PROPS:-200}"; LAG="${LAG:-100}"
 mkdir -p test/out; rm -f test/out/st_host.jsonl test/out/st_client.jsonl
-perl -e 'alarm shift; exec @ARGV' 55 "$GODOT" --headless --path . -- --host --port=47800 --props=$PROPS --bot=walk --log=test/out/st_host.jsonl --exit-after=34 >test/out/st_host.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 55 "$GODOT" --headless --path . -- --host --port=$((PORT + 800)) --props=$PROPS --bot=walk --log=test/out/st_host.jsonl --exit-after=34 >test/out/st_host.log 2>&1 &
 HP=$!; perl -e 'select(undef,undef,undef,1.5)'
-perl -e 'alarm shift; exec @ARGV' 55 "$GODOT" --headless --path . -- --join --port=47800 --props=$PROPS --lag="$LAG" --bot=walk --log=test/out/st_client.jsonl --exit-after=32 >test/out/st_client.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 55 "$GODOT" --headless --path . -- --join --port=$((PORT + 800)) --props=$PROPS --lag="$LAG" --bot=walk --log=test/out/st_client.jsonl --exit-after=32 >test/out/st_client.log 2>&1 &
 CP=$!; wait $CP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/st_host.log test/out/st_client.log | head -5
 python3 - <<'PY'

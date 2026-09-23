@@ -3,13 +3,14 @@
 # events (host-owned NetState scoreboard), leaves, rejoins with the same identity, and must get its
 # score and spawn slot back. The host must log peer_rejoined and both chat messages.
 cd "$(dirname "$0")/../.."
-GODOT="${GODOT:-godot}"
+# PORT is the ENet base port (default 47000); this scenario listens on PORT + 530.
+GODOT="${GODOT:-godot}"; PORT="${PORT:-47000}"
 LAG="${LAG:-60}"; LOSS="${LOSS:-0.02}"
 mkdir -p test/out; rm -f test/out/rj_host.jsonl test/out/rj_client.jsonl
-perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --host --port=47530 --bot=observer --log=test/out/rj_host.jsonl --exit-after=22 >test/out/rj_host.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --host --port=$((PORT + 530)) --bot=observer --log=test/out/rj_host.jsonl --exit-after=22 >test/out/rj_host.log 2>&1 &
 HP=$!
 perl -e 'select(undef,undef,undef,1.5)'
-perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=47530 --lag="$LAG" --loss="$LOSS" --bot=rejoin --log=test/out/rj_client.jsonl --exit-after=19 >test/out/rj_client.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=$((PORT + 530)) --lag="$LAG" --loss="$LOSS" --bot=rejoin --log=test/out/rj_client.jsonl --exit-after=19 >test/out/rj_client.log 2>&1 &
 CP=$!; wait $CP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/rj_host.log test/out/rj_client.log | head -8
 echo "client events:"; grep event test/out/rj_client.jsonl | grep -v '"exit"' | cut -c1-120

@@ -2,11 +2,12 @@
 # Leaving paths. Three processes: at 6 s the host kicks client A (A must end with reason "kicked");
 # at 10 s the host leaves (B must end with "host_left" within 5 s). Nothing may crash.
 cd "$(dirname "$0")/../.."
-GODOT="${GODOT:-godot}"
+# PORT is the ENet base port (default 47000); this scenario listens on PORT + 540.
+GODOT="${GODOT:-godot}"; PORT="${PORT:-47000}"
 TRANSPORT="${TRANSPORT:-enet}"; EXTRA=""
 if [ "$TRANSPORT" = "webrtc" ]; then EXTRA="--transport=webrtc --signal=${SIGNAL_URL:-wss://signal.roomcode.dev}"; fi
 mkdir -p test/out; rm -f test/out/hq_host.jsonl test/out/hq_a.jsonl test/out/hq_b.jsonl test/out/hq.code
-perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --host --port=47540 $EXTRA --code-file=test/out/hq.code --bot=observer --log=test/out/hq_host.jsonl --kick-at=6 --leave-at=10 --exit-after=13 >test/out/hq_host.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --host --port=$((PORT + 540)) $EXTRA --code-file=test/out/hq.code --bot=observer --log=test/out/hq_host.jsonl --kick-at=6 --leave-at=10 --exit-after=13 >test/out/hq_host.log 2>&1 &
 HP=$!
 if [ "$TRANSPORT" = "webrtc" ]; then
   i=0; while [ ! -s test/out/hq.code ]; do i=$((i+1)); [ $i -gt 40 ] && { echo "no room code"; exit 1; }; perl -e 'select(undef,undef,undef,0.5)'; done
@@ -14,10 +15,10 @@ if [ "$TRANSPORT" = "webrtc" ]; then
 else
   perl -e 'select(undef,undef,undef,1.5)'
 fi
-perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=47540 $EXTRA --name=A --bot=observer --log=test/out/hq_a.jsonl --exit-after=16 >test/out/hq_a.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=$((PORT + 540)) $EXTRA --name=A --bot=observer --log=test/out/hq_a.jsonl --exit-after=16 >test/out/hq_a.log 2>&1 &
 AP=$!
 perl -e 'select(undef,undef,undef,1.0)'
-perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=47540 $EXTRA --name=B --bot=observer --log=test/out/hq_b.jsonl --exit-after=16 >test/out/hq_b.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 60 "$GODOT" --headless --path . -- --join --port=$((PORT + 540)) $EXTRA --name=B --bot=observer --log=test/out/hq_b.jsonl --exit-after=16 >test/out/hq_b.log 2>&1 &
 BP=$!
 wait $AP; wait $BP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/hq_host.log test/out/hq_a.log test/out/hq_b.log | head -8
