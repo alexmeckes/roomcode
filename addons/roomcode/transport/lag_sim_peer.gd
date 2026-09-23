@@ -38,6 +38,7 @@ var _gone := {}            # peer id -> true once the inner peer reported it dis
 var _polling := false
 var _pending: Array = []   # [connected: bool, id] signals from the inner peer during its poll
 var _last_read_usec := 0   # when the inner peer was last polled (its socket read)
+var _unique_id := 0        # the inner peer's id, remembered for after it closes
 var stats := {"in": 0, "out": 0, "dropped": 0, "duplicated": 0, "dropped_gone": 0}
 var debug_counts := false
 var type_stats := {"queued": {}, "flushed": {}, "drained": {}, "delivered": {}}   # per-stage packet counts (debug)
@@ -245,6 +246,8 @@ func _poll() -> void:
 	if inner == null:
 		return
 	_flush_out(_now())
+	if inner.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return   # closed (the queue was just dropped); polling it would only raise errors
 	_polling = true
 	inner.poll()
 	_polling = false
@@ -270,10 +273,14 @@ func _disconnect_peer(p_peer: int, p_force: bool) -> void:
 		inner.disconnect_peer(p_peer, p_force)
 
 func _get_unique_id() -> int:
-	return inner.get_unique_id() if inner else 0
+	# Once the inner peer has closed (the host went away during its poll), keep answering with the
+	# id it had: disconnects are announced after the poll, and their handlers still ask.
+	if inner != null and inner.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_unique_id = inner.get_unique_id()
+	return _unique_id
 
 func _is_server() -> bool:
-	return inner != null and inner.get_unique_id() == 1
+	return _get_unique_id() == 1
 
 func _is_server_relay_supported() -> bool:
 	return inner != null and inner.is_server_relay_supported()

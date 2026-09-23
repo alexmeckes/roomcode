@@ -154,7 +154,8 @@ func test_no_reference_cycle() -> void:
 
 ## Packets queued for a peer that disconnected are dropped, not flushed into "Invalid target peer".
 ## Two peers dropping in the same poll: the first announcement's handler can send to the second
-## without "Unable to send packet" (the second is already marked gone).
+## without "Unable to send packet" (the second is already marked gone). A client whose host goes
+## away keeps its id through the announcement and drops what it had queued for the host.
 func test_drops_packets_for_gone_peers() -> void:
 	var errs := ErrorCapture.new().install()
 	# 1. Host wrapped with 80 ms; five packets queued for the client, then the client closes.
@@ -204,9 +205,31 @@ func test_drops_packets_for_gone_peers() -> void:
 	assert_eq(sent[0], 2, "each disconnect handler tried the other peer")
 	srv_peer.peer_disconnected.disconnect(on_gone)   # the lambda holds srv_peer: no cycle left behind
 	srv.leave()
+	# 3. Client wrapped with 30 ms and packets queued for the host when the host goes away. Its
+	#    disconnect is announced after the inner poll closed the connection: the handlers (and
+	#    SceneMultiplayer) still get the client's id, and the queue is dropped.
+	pair = _connect_pair(30.0, 0.0)
+	srv = pair[0]
+	cli = pair[1]
+	var my_id := cli.peer.get_unique_id()
+	var ids_seen: Array[int] = []
+	var cli_peer := cli.peer
+	var on_host_gone := func(_id: int): ids_seen.append(cli_peer.get_unique_id())
+	cli_peer.peer_disconnected.connect(on_host_gone)
+	for i in 3:
+		cli.peer.set_target_peer(1)
+		cli.peer.transfer_channel = 2
+		cli.peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+		cli.peer.put_packet(PackedByteArray([i]))
+	srv.leave()
+	_pump([cli.peer], 300)
+	cli_peer.peer_disconnected.disconnect(on_host_gone)
+	assert_eq(ids_seen, [my_id] as Array[int], "the host's disconnect announced once, with the client's id still known")
+	assert_true(cli.lag_sim.stats["dropped_gone"] >= 3, "packets queued for the host dropped (%d)" % cli.lag_sim.stats["dropped_gone"])
+	cli.leave()
 	errs.uninstall()
 	var bad: Array[String] = errs.matching(["Invalid target peer", "Unable to send packet", "isn't currently active"])
-	assert_true(bad.is_empty(), "no sends to closed peers: %s" % str(bad))
+	assert_true(bad.is_empty(), "nothing sent to or asked of a closed peer: %s" % str(bad))
 	done()
 
 ## Frames of 16 ms; the client polls at the start of each, the server at a random point in it (its own
