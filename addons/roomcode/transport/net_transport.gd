@@ -67,5 +67,6 @@ func _wrap_with_lag_sim(p: MultiplayerPeer, opts: Dictionary) -> MultiplayerPeer
 	lag_sim.jitter_ms = float(opts.get("jitter_ms", 0.0))
 	lag_sim.loss = float(opts.get("loss", 0.0))
 	lag_sim.duplicate = float(opts.get("duplicate", 0.0))
-	lag_sim.enabled = lag_sim.latency_ms > 0.0 or lag_sim.loss > 0.0 or lag_sim.duplicate > 0.0
+	# All zero: the wrapper passes packets straight through (no queue, no added frame).
+	lag_sim.enabled = lag_sim.latency_ms > 0.0 or lag_sim.jitter_ms > 0.0 or lag_sim.loss > 0.0 or lag_sim.duplicate > 0.0
 	return lag_sim

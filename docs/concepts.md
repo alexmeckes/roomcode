@@ -115,7 +115,10 @@ ENet (LAN and dev): the host is created with `max_channels = 0` because Godot 4.
 peers get a 2–4 s timeout and a throttle configuration that can only go up. Ping and pong are
 reliable so acknowledgements keep flowing. The lag simulator wraps the peer as a
 `MultiplayerPeerExtension`, so Godot RPCs and raw packets are delayed, jittered and dropped alike;
-reliable packets are only delayed, matching ENet's guarantees.
+reliable packets are only delayed, matching ENet's guarantees. An incoming packet's delay counts from
+when it reached the socket (not from the poll that read it), so each direction sees one frame of
+rounding as on a real link. With every setting at zero it passes packets straight through, and it
+drops packets queued for a peer that has disconnected.
 
 WebRTC (room codes): the host opens a WebSocket to the Worker's `/create`, receives a code and an
 ICE server list, and creates a `WebRTCMultiplayerPeer` server. A guest connects to `/join/<code>`,

@@ -588,14 +588,25 @@ ENet over UDP. LAN, localhost and CI. Always wrappable with the lag simulator.
 
 `addons/roomcode/transport/lag_sim_peer.gd` · extends `MultiplayerPeerExtension`
 
-Wraps any MultiplayerPeer and simulates one-way latency, jitter, loss and duplication.
+Wraps any MultiplayerPeer and simulates latency, jitter, loss and duplication. Both directions
+are delayed, so one wrapped end sees a round trip of about twice latency_ms.
 Reliable packets get latency only (ENet already guarantees their order and delivery);
 unreliable packets get jitter, loss and duplication as well. Because it sits below the
 MultiplayerAPI, Godot RPCs and raw send_bytes traffic are both affected.
+Timing: a packet sees one frame of rounding per direction, like a real link polled once per
+frame. An outgoing packet goes to the inner peer at the start of the first poll at or after its
+due time, before the inner peer's own poll. An incoming packet's delay counts from when it
+reached the socket (drawn from the interval since the previous poll read it), not from the poll
+that drained it, and it is delivered at the first poll at or after that time plus the delay.
+Counting from the drain added a second frame of rounding (about +8 ms at 60 fps).
+With every setting at zero (`enabled` false) packets pass straight through with no queueing.
+Packets queued for, or sent to, a peer that has disconnected are dropped (counted in
+stats["dropped_gone"]).
 
 **Methods**
 
 - `wrap_peer(p: MultiplayerPeer) -> void` — Wrap another MultiplayerPeer; every packet through it is delayed, jittered, dropped or duplicated per the settings.
+- `queued() -> int` — Packets waiting in the simulator, both directions (0 whenever it passes packets straight through).
 
 ## NetTransport
 
