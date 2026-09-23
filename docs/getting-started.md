@@ -12,7 +12,9 @@ repo, so compare against it whenever something looks off.
    entities find the session through it.
 4. Optional but recommended, in the `[roomcode]` section of `project.godot` (or through the settings
    dialog once the plugin registers them): `tick_rate=30`, `interpolation_delay_ticks=3`,
-   `world_bound=300.0`, `snapshot_byte_cap=1200`. These are the defaults; you can skip this.
+   `world_bound=300.0`, `snapshot_byte_cap=1200`, `tick_in_physics=false`. These are the defaults;
+   you can skip this. `tick_in_physics=true` with `tick_rate` equal to the physics tick rate (60
+   and 60, say) ticks once per physics step (see `NetTime`).
 5. For WebRTC on desktop, fetch the official `webrtc-native` extension:
    `tools/fetch_extensions.sh webrtc` (or download it from the Godot Asset Library into
    `addons/webrtc_native`). Browsers need nothing. Steam needs GodotSteam (`fetch_extensions.sh

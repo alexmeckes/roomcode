@@ -69,6 +69,11 @@ static func world_bound() -> float:
 static func tick_rate() -> int:
 	return int(ProjectSettings.get_setting("roomcode/tick_rate", 30))
 
+## Project setting roomcode/tick_in_physics (default false): NetTime ticks once per physics step
+## when tick_rate equals the physics tick rate. See NetTime.
+static func tick_in_physics() -> bool:
+	return bool(ProjectSettings.get_setting("roomcode/tick_in_physics", false))
+
 static func interpolation_delay_ticks() -> int:
 	return int(ProjectSettings.get_setting("roomcode/interpolation_delay_ticks", 3))
 

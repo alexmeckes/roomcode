@@ -165,16 +165,33 @@ host validates. Late joiners and peers finishing a level load get the full state
 
 `addons/roomcode/core/net_time.gd` · extends `Node`
 
-Fixed-rate network tick, decoupled from physics. The host is the reference clock; clients
-align to it from PONG replies (snap when far, time-dilate when close).
+Fixed-rate network tick. The host is the reference clock; clients align to it from PONG
+replies (snap when far, time-dilate when close).
+By default the tick runs on its own clock in _process, decoupled from physics, so a tick can land
+anywhere between two physics steps (a snapshot then carries state 0 to one step old, the phase
+fixed for a run, and a frame can carry two ticks and one step or the reverse: judder).
+With the project setting roomcode/tick_in_physics on and tick_rate equal to
+Engine.physics_ticks_per_second, it ticks once per physics step instead, first thing in
+_physics_process (process_physics_priority -100): every network tick carries exactly one physics
+step and reads the state right after it. On the host that is exact. A client cannot stretch a
+physics step to time-dilate, so the dilation accumulates as a fraction of a tick, and when that
+reaches a whole tick the client emits two ticks in one step (it was behind) or none (it was
+ahead). At the 5% dilation cap that is one added or skipped tick per 20 steps at most; a client
+in step with the host adds or skips none. With the rates unequal the setting is ignored (warning).
 
 **Signals**
 
 - `ticked(tick: int)`
 
+**Properties**
+
+- `tick_in_physics` : `bool` = `NetSchema.tick_in_physics()` — Tick from _physics_process (see the class doc). Read from roomcode/tick_in_physics at creation.
+
 **Methods**
 
-- `tick_float() -> float` — Current tick with the fractional part since it started (for smooth interpolation).
+- `in_physics_mode() -> bool` — True while ticks come from physics steps: tick_in_physics is on and tick_rate equals Engine.physics_ticks_per_second.
+- `tick_float() -> float` — Current tick with the fractional part since it started (for smooth interpolation). In physics mode: the tick plus the fraction of the physics step elapsed (0 inside a physics frame) plus the client's pending dilation, so it can differ from `tick` by up to a tick either way.
+- `reset_alignment() -> void` — Forget the client-side alignment (dilation, pending phase, RTT estimate): a new session starts.
 - `ms_to_ticks(ms: float) -> float` — Milliseconds expressed in ticks at the configured tick rate.
 - `adopt(host_tick_at_pong: float, rtt: float) -> void` — Client side: align to the host clock given the host's tick at the time it answered our ping.
 
@@ -255,6 +272,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static is_entity_event(type: int) -> bool` — Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 - `static world_bound() -> float`
 - `static tick_rate() -> int`
+- `static tick_in_physics() -> bool` — Project setting roomcode/tick_in_physics (default false): NetTime ticks once per physics step when tick_rate equals the physics tick rate. See NetTime.
 - `static interpolation_delay_ticks() -> int`
 - `static signal_url() -> String` — Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
 - `static app_key() -> String` — App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).

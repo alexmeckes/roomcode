@@ -20,6 +20,15 @@ snapshot's tick advanced by wall time since it arrived, so render time does not 
 estimate. Proxies render at `stream_tick - 3 ticks` (100 ms), which absorbs jitter and one lost
 packet at 30 Hz.
 
+Opt-in, `roomcode/tick_in_physics = true` with `tick_rate` equal to the physics tick rate: the tick
+runs first thing in `_physics_process`, once per physics step, so every snapshot carries exactly one
+step's state, read right after it (on its own clock a tick lands 0 to 1 step after the physics
+step, a phase fixed for the run, and uneven frames carry two ticks per step or none: judder). A
+client cannot stretch a physics step, so its time dilation builds up as a fraction of a tick and
+becomes an added tick (two in one step, when behind) or a skipped one (none in a step, when ahead):
+at most one per 20 steps at the 5% cap, none once aligned. `tick_float()` adds the elapsed fraction
+of the physics step.
+
 ## Snapshots
 
 Each tick the host writes one packet with an entry per entity that has something to say:

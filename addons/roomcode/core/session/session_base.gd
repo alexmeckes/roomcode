@@ -135,6 +135,7 @@ func host(t: NetTransport, opts = {}) -> Error:
 	local_id = 1
 	active = true
 	time.is_authority = true
+	time.reset_alignment()
 	peers[1] = {"state": PeerState.IN_GAME, "name": player_name, "rtt_ms": 0.0, "joined": true, "ready": false}
 	_identities[identity.hex_encode()] = {"peer": 1, "persist": {}}
 	session_started.emit(true)
@@ -159,6 +160,7 @@ func join(t: NetTransport, opts = {}) -> Error:
 	local_id = 0
 	active = true
 	time.is_authority = false
+	time.reset_alignment()
 	return OK
 
 ## Async transports (WebRTC) produce their peer after signaling; bind when it exists.
