@@ -265,6 +265,8 @@ func _on_peer_connected(id: int) -> void:
 		peers[id] = {"state": PeerState.CONNECTING, "name": "", "rtt_ms": 0.0}
 
 func _on_peer_disconnected(id: int) -> void:
+	if transport:
+		transport.on_peer_disconnected(id)
 	if not is_host:
 		return
 	if peers.has(id):
@@ -294,9 +296,13 @@ func _on_server_disconnected() -> void:
 # ---------------------------------------------------------------- raw channel
 
 ## Raw packet to one peer on a channel (CH_SNAPSHOT, CH_EVENT, CH_VOICE). The first byte is the packet
-## type; see NetSchema.Packet. Game code normally uses send_event or NetState instead.
+## type; see NetSchema.Packet. Game code normally uses send_event or NetState instead. A peer whose
+## connection the transport already reports closed is skipped: when two peers drop in the same
+## frame, what the first one's peer_left handlers send must not go to the second.
 func send(bytes: PackedByteArray, to: int, channel: int, reliable: bool) -> void:
 	if not active or not _peer_bound:
+		return
+	if to > 0 and transport and not transport.is_peer_connected(to):
 		return
 	var mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	_mp.send_bytes(bytes, to, mode, channel)

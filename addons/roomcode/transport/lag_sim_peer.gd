@@ -87,7 +87,8 @@ func _insert_sorted(q: Array, entry: Array) -> void:
 		i -= 1
 	q.insert(i, entry)
 
-func _is_gone(peer: int) -> bool:
+## The inner peer reported `peer` disconnected (possibly still unannounced during its poll).
+func is_gone(peer: int) -> bool:
 	return peer > 0 and _gone.has(peer)
 
 ## Everything queued becomes due now, keeping its order (the simulator was just turned off).
@@ -136,7 +137,7 @@ func _put_packet_script(p_buffer: PackedByteArray) -> Error:
 	if inner == null:
 		return ERR_UNCONFIGURED
 	stats["out"] += 1
-	if _is_gone(_target):
+	if is_gone(_target):
 		stats["dropped_gone"] += 1
 		return OK
 	if not enabled and _out.is_empty():
@@ -162,7 +163,7 @@ func _flush_out(now: int) -> void:
 	var closed := inner.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED
 	while not _out.is_empty() and _out[0][0] <= now:
 		var e: Array = _out.pop_front()
-		if closed or _is_gone(e[1]):
+		if closed or is_gone(e[1]):
 			stats["dropped_gone"] += 1
 			continue
 		inner.set_target_peer(e[1])

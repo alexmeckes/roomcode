@@ -42,6 +42,16 @@ func on_peer_connected(_id: int) -> void:
 func on_connected() -> void:
 	pass
 
+## Called by the session when a peer's disconnect reaches it (host: any peer; client: the host).
+func on_peer_disconnected(_id: int) -> void:
+	pass
+
+## False when the transport already knows peer `id` is gone although the session has not handled
+## its disconnect yet: when two peers drop in the same poll, the handlers of the first disconnect
+## run while the second peer's connection is already closed. The session skips sends to such peers.
+func is_peer_connected(id: int) -> bool:
+	return lag_sim == null or not lag_sim.is_gone(id)
+
 ## Has an invite UI (Steam overlay).
 func supports_invites() -> bool:
 	return false

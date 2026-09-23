@@ -5,6 +5,7 @@ extends NetTransport
 const DEFAULT_PORT := 47000
 var address := "127.0.0.1"
 var port := DEFAULT_PORT
+var _peers := {}   # peer id -> ENetPacketPeer, kept from the handshake (get_peer errors on unknown ids)
 
 ## "enet".
 func kind() -> String:
@@ -73,13 +74,32 @@ func on_peer_connected(id: int) -> void:
 	# Clients hear about other clients through the host's relay; they hold no ENet peer for them.
 	if e.get_unique_id() != 1 and id != 1:
 		return
-	_tune(e.get_peer(id))
+	_peers[id] = e.get_peer(id)
+	_tune(_peers[id])
 
 ## Client: tune the host peer.
 func on_connected() -> void:
 	var e := _enet()
 	if e:
-		_tune(e.get_peer(1))
+		_peers[1] = e.get_peer(1)
+		_tune(_peers[1])
+
+## Forget the peer's ENet connection.
+func on_peer_disconnected(id: int) -> void:
+	_peers.erase(id)
+
+## False once the peer's ENet connection is no longer connected, even before its disconnect event
+## reaches the session (ENet resets every dropped peer of a service before Godot announces the first).
+func is_peer_connected(id: int) -> bool:
+	if not super.is_peer_connected(id):
+		return false
+	var pp: ENetPacketPeer = _peers.get(id)
+	return pp == null or (pp.is_active() and pp.get_state() == ENetPacketPeer.STATE_CONNECTED)
+
+## Close the peer and forget every connection.
+func leave() -> void:
+	_peers.clear()
+	super.leave()
 
 ## opts: port (47000), max_peers (16), plus the lag-sim keys.
 func host(opts: Dictionary = {}) -> Error:

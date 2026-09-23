@@ -53,6 +53,9 @@ snapshot can never undo a reliable event.
 
 Holder or releaser disconnect: the host takes the prop back from the last known state and
 broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a crash is noticed fast.
+When two peers drop in the same frame, ENet has closed both before the session hears of the first;
+`send` skips any peer the transport reports closed, so the first one's cleanup broadcasts (despawns,
+peer list, a game's `peer_left` handlers) never go to the second.
 
 ## Players
 
