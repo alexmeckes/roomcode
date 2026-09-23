@@ -62,6 +62,7 @@ Subclasses decide what they write into snapshots and how they consume them.
 - `on_peer_left(_peer: int) -> void` — Called on the host when a peer leaves, for ownership cleanup.
 - `write_spawn_state(_w: NetPacketWriter) -> void` — Called on a peer that just joined so the host can describe extra state (beyond spawn args).
 - `read_spawn_state(_r: NetPacketReader) -> void` — Counterpart of write_spawn_state on the receiving peer.
+- `is_drawn_as_proxy() -> bool` — True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and NetTransform place proxies every rendered frame, in _process (priority -20, before game code), at the pose their buffer gives for that frame's render tick, with the body's physics interpolation off: the snapshot interpolation is already smooth at the frame's own time, and the engine's interpolation on top drew the body up to a physics step (a rigid proxy: a network tick) behind it. Leaving proxy mode restores the body's own interpolation mode and resets it.
 
 ## NetOptions
 
@@ -418,6 +419,10 @@ A grabbable, throwable RigidBody3D. Authority model (research report section 8, 
               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
   CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand
               (R.E.P.O.'s loop); holders stream hand targets; any number of players can carry it.
+On a client, whenever another peer has authority (everything but its own hold or throw) the prop
+is a proxy placed every rendered frame, with physics interpolation off (see
+NetEntity.is_drawn_as_proxy); that includes riding a remote holder's hand. The host's path, its
+own hold and its own throw stay in _physics_process.
 
 **Signals**
 
@@ -501,6 +506,9 @@ One-shots go through trigger(name): a reliable event that fires a OneShot reques
 Client-authoritative player replication. The owning client sends pose, look and velocity each
 tick; the host relays the latest to everyone; remote peers interpolate. The body is expected to
 be a CharacterBody3D with a Head child (pitch) and a hand somewhere below it.
+Other clients place a remote player every rendered frame with its physics interpolation off (see
+NetEntity.is_drawn_as_proxy). The host walks its copy of a remote player with move_and_slide in
+_physics_process instead, so it collides with and pushes simulating props.
 
 **Signals**
 
@@ -574,7 +582,8 @@ respawns. next() / prev() cycle through living remote players.
 `addons/roomcode/replication/net_transform.gd` · extends `NetEntity`
 
 Host-authoritative transform replication for any Node3D (doors, platforms, vehicles).
-The host sends position and rotation each tick when moved; peers interpolate.
+The host sends position and rotation each tick when moved; peers interpolate, placing the node
+every rendered frame with its physics interpolation off (see NetEntity.is_drawn_as_proxy).
 
 **Exported properties**
 
@@ -586,7 +595,7 @@ The host sends position and rotation each tick when moved; peers interpolate.
 - `kind() -> int` — NetSchema.Kind.TRANSFORM.
 - `should_send_from_host() -> bool` — Streams whenever the transform moved since the last tick.
 - `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [pos 6][quat 7].
-- `read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void` — Buffer the pose; _physics_process interpolates.
+- `read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void` — Buffer the pose; _process places it.
 
 ## NetSnapshotBuffer
 

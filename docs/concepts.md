@@ -18,7 +18,12 @@ One transfer mode per channel so the same layout maps onto WebRTC data channels 
 buffers keep their own arrival clock: the sender's current tick is estimated as the newest
 snapshot's tick advanced by wall time since it arrived, so render time does not depend on the RTT
 estimate. Proxies render at `stream_tick - 3 ticks` (100 ms), which absorbs jitter and one lost
-packet at 30 Hz.
+packet at 30 Hz. They are placed every rendered frame (`_process`, priority -20, remote players at
+-21 so props in their hands follow) with physics interpolation off on the body: the sample is
+already the pose for that frame, and the engine's interpolation on top drew a proxy placed in
+`_physics_process` up to a physics step behind, a frozen rigid proxy up to a network tick. The
+host's own simulation, its copies of remote players (walked with `move_and_slide` so they push
+props) and a client's own held or thrown prop stay in `_physics_process` with interpolation on.
 
 Opt-in, `roomcode/tick_in_physics = true` with `tick_rate` equal to the physics tick rate: the tick
 runs first thing in `_physics_process`, once per physics step, so every snapshot carries exactly one
