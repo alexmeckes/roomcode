@@ -298,6 +298,7 @@ levels, entities and spawning, and snapshots; they override the hooks at the end
 - `level_container` : `Node` — where level instances are placed when `levels` is used
 - `identity` = `PackedByteArray()` — 16 random bytes that identify this player across reconnects. Persist it (identity_path) to survive a crash; leave it per-process for throwaway instances.
 - `identity_path` = `""` — e.g. "user://roomcode_identity.bin"; loaded/saved in load_identity()
+- `relay_filter` = `Callable()` — Host: consulted before a client's named event goes on to anyone but the host, as `func(name: String, args: Array, from: int) -> bool`. Return false to drop the event: it is not relayed, and a broadcast (to = 0) is not delivered on the host either, so only its sender (which delivers its own copy locally) sees it. Events a client addresses to the host alone skip the filter. Unset (the default) relays everything. Host-only effect events, for example: `Roomcode.relay_filter = func(name, _args, _from): return not name.begins_with("fx_")`
 
 **Constants**
 
@@ -323,7 +324,7 @@ levels, entities and spawning, and snapshots; they override the hooks at the end
 - `register_handler(type: int, cb: Callable) -> void` — Handle a raw packet type: `cb(from: int, r: NetPacketReader)`. Types below 100 are roomcode's.
 - `send_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, to: int, reliable: bool = true) -> void` — Entity-scoped reliable event: [type][id][payload...]
 - `broadcast_entity_event(entity: NetEntity, type: int, payload: PackedByteArray, except: int = -1) -> void` — Entity-scoped reliable event to every IN_GAME peer except `except`; see send_entity_event.
-- `send_event(name: String, args: Array = [], to: int = 0, reliable: bool = true) -> void` — Named events with any args (Variant-encoded). to = 0 reaches everyone, including the sender (delivered locally at once). Clients route through the host.
+- `send_event(name: String, args: Array = [], to: int = 0, reliable: bool = true) -> void` — Named events with any args (Variant-encoded). to = 0 reaches everyone, including the sender (delivered locally at once). Clients route through the host, which drops what relay_filter rejects.
 - `on_event(name: String, cb: Callable) -> void` — Handle a named event: `cb` is called with the event's arguments (see send_event).
 - `off_event(name: String, cb: Callable) -> void` — Remove an on_event handler.
 

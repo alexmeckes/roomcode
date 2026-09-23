@@ -74,7 +74,10 @@ parent's listed properties every tick on the authority and mirrors them on recei
 
 Named events (`Roomcode.send_event`) carry a name and an Array of arguments in one reliable packet:
 `to = 0` reaches everyone including the sender, another id reaches that peer, and clients route
-through the host. Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
+through the host. Before passing a client's event on, the host asks `Roomcode.relay_filter(name,
+args, from)` if one is set; `false` drops the event (not relayed, and a broadcast is not delivered on
+the host either), so guests cannot forge host-only effect events. Unset, everything is relayed.
+Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
 
 ## Animation, death, kill plane
 

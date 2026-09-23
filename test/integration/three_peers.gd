@@ -1,6 +1,9 @@
 extends SceneTree
 ## Three isolated sessions in one process over localhost ENet: a host and clients A and B.
-## A and B leave in the same frame while the host's peer_left handler broadcasts: first with the
+## 1. Named events. Without relay_filter the host relays everything. With it, an event the filter
+##    rejects reaches nobody but its sender (broadcast or addressed to B), an accepted one is
+##    relayed, events addressed to the host alone skip the filter, and the host's own are not filtered.
+## 2. A and B leave in the same frame while the host's peer_left handler broadcasts: first with the
 ##    host wrapped by the lag simulator at zero (pass-through; no errors at all), then with a bare
 ##    ENet peer (no send errors from script; SceneMultiplayer's own relay notice to the closed peer
 ##    is the engine's and is only reported).
@@ -14,6 +17,7 @@ var host: NetSession
 var a: NetSession
 var b: NetSession
 var got := {"Host": [], "A": [], "B": []}   # session name -> [[event name, args, from]]
+var filter_calls: Array = []
 var left: Array[int] = []
 var failures: Array[String] = []
 var errs: Logger
@@ -62,6 +66,39 @@ func _process(delta: float) -> bool:
 			_next(1)
 		1:
 			if host.in_game_peers().size() == 2 and a.local_id > 0 and b.local_id > 0 and step_t > 0.5:
+				_next(2 if round == 0 else 4)
+		2:
+			a.send_event("fx_bonk", [1])
+			_next(20)
+		20:
+			if step_t > 0.5:
+				_expect(_has("B", "fx_bonk", [1], a.local_id), "no filter: B gets A's broadcast")
+				_expect(_has("Host", "fx_bonk", [1], a.local_id), "no filter: the host gets it")
+				for k in got:
+					got[k].clear()
+				host.relay_filter = func(ev: String, args: Array, from: int) -> bool:
+					filter_calls.append([ev, args, from])
+					return not ev.begins_with("fx_")
+				a.send_event("fx_bonk", [2])
+				a.send_event("chat", ["hi"])
+				a.send_event("fx_bonk", [3], b.local_id)
+				a.send_event("req", [4], 1)
+				host.send_event("fx_bonk", [5])
+				_next(3)
+		3:
+			if step_t > 0.5:
+				var aid := a.local_id
+				_expect(_has("B", "chat", ["hi"], aid), "accepted broadcast relayed to B")
+				_expect(not _has("B", "fx_bonk", [2], aid), "rejected broadcast not relayed to B")
+				_expect(not _has("B", "fx_bonk", [3], aid), "rejected event addressed to B not relayed")
+				_expect(_has("B", "fx_bonk", [5], 1), "the host's own event is not filtered")
+				_expect(_has("Host", "chat", ["hi"], aid), "accepted broadcast delivered on the host")
+				_expect(not _has("Host", "fx_bonk", [2], aid), "rejected broadcast not delivered on the host")
+				_expect(_has("Host", "req", [4], aid), "an event to the host alone skips the filter")
+				_expect(_has("A", "fx_bonk", [2], aid), "the sender still delivers its own copy")
+				var want := [["fx_bonk", [2], aid], ["chat", ["hi"], aid], ["fx_bonk", [3], aid]]
+				_expect(filter_calls == want, "filter consulted for exactly the relayed events: %s" % str(filter_calls))
+				host.relay_filter = Callable()
 				_next(4)
 		4:
 			errs = ErrorCapture.new().install()
@@ -108,7 +145,7 @@ func _finish() -> bool:
 		if s.active:
 			s.leave()
 	if failures.is_empty():
-		print("three peers: same-frame leave OK")
+		print("three peers: relay filter and same-frame leave OK")
 		quit(0)
 	else:
 		print("FAIL:\n  " + "\n  ".join(failures))

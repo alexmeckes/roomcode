@@ -43,6 +43,13 @@ var peers := {}   # id -> {"state": PeerState, "name": String, "rtt_ms": float, 
 ## survive a crash; leave it per-process for throwaway instances.
 var identity := PackedByteArray()
 var identity_path := ""   ## e.g. "user://roomcode_identity.bin"; loaded/saved in load_identity()
+## Host: consulted before a client's named event goes on to anyone but the host, as
+## `func(name: String, args: Array, from: int) -> bool`. Return false to drop the event: it is not
+## relayed, and a broadcast (to = 0) is not delivered on the host either, so only its sender (which
+## delivers its own copy locally) sees it. Events a client addresses to the host alone skip the
+## filter. Unset (the default) relays everything. Host-only effect events, for example:
+## `Roomcode.relay_filter = func(name, _args, _from): return not name.begins_with("fx_")`
+var relay_filter := Callable()
 var _identities := {}     # host: identity hex -> {"peer": int, "persist": Dictionary}
 var _event_handlers := {} # name -> Array[Callable]
 var stats := {"in_bps": 0.0, "out_bps": 0.0, "in_pps": 0.0, "out_pps": 0.0}
@@ -470,7 +477,7 @@ func _on_kicked(from: int, r: NetPacketReader) -> void:
 # ---------------------------------------------------------------- named events
 
 ## Named events with any args (Variant-encoded). to = 0 reaches everyone, including the sender
-## (delivered locally at once). Clients route through the host.
+## (delivered locally at once). Clients route through the host, which drops what relay_filter rejects.
 func send_event(name: String, args: Array = [], to: int = 0, reliable: bool = true) -> void:
 	if not active or local_id == 0:
 		return
@@ -517,6 +524,8 @@ func _on_event(from: int, r: NetPacketReader) -> void:
 	if is_host:
 		if origin != from:
 			return
+		if (to == 0 or (to != local_id and peers.has(to))) and not _relay_allowed(name, args, from):
+			return
 		if to == 0:
 			var w := NetPacketWriter.new()
 			w.put_u8(NetSchema.Packet.EVENT); w.put_u32(origin); w.put_u32(0)
@@ -532,6 +541,9 @@ func _on_event(from: int, r: NetPacketReader) -> void:
 			send(w.bytes(), to, NetSchema.CH_EVENT, true)
 	elif from == 1:
 		_deliver_event(name, args, origin)
+
+func _relay_allowed(name: String, args: Array, from: int) -> bool:
+	return not relay_filter.is_valid() or bool(relay_filter.call(name, args, from))
 
 # ---------------------------------------------------------------- hooks for the layers above
 
