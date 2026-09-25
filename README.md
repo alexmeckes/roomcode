@@ -103,7 +103,8 @@ Roomcode.host(NetENetTransport.new(), {"port": 47000})      # or Roomcode.join(N
    owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other
    peers' `set_value` becomes a request the host's `validate` callback can refuse. List parent
    properties in `sync_properties` to mirror them with no code. `Roomcode.send_event("name", [args])` and
-   `Roomcode.on_event("name", callable)` are fire-and-forget named events with any arguments.
+   `Roomcode.on_event("name", callable)` are fire-and-forget named events with any arguments; the
+   host's `Roomcode.relay_filter` can refuse to pass on client events (host-only effects).
 6. Players: `NetAnimation` next to `NetPlayer` replicates an `AnimationPlayer` (current animation,
    playing, speed) and listed `AnimationTree` parameters inside the player snapshot;
    `trigger("throw")` fires one-shots everywhere. `NetPlayer.kill()` / `respawn()` stream an alive

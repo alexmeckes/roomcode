@@ -30,16 +30,19 @@ func _ready() -> void:
 	Roomcode.session_started.connect(func(is_host: bool): print("session started as %s, my id %d" % ["host" if is_host else "client", Roomcode.local_id]))
 	Roomcode.session_ended.connect(func(reason: String): print("session ended: " + reason))
 
-	# 4. Host or join.
+	# 4. Host or join (`--port=N` picks another ENet port than 47000).
 	var args := OS.get_cmdline_user_args()
+	var address := "127.0.0.1"
+	var port := 47000
+	for a in args:
+		if a.begins_with("--join="):
+			address = a.substr(7)
+		elif a.begins_with("--port="):
+			port = int(a.substr(7))
 	if OS.has_feature("host") or "--host" in args:
-		Roomcode.host(NetENetTransport.new(), {"port": 47000})
+		Roomcode.host(NetENetTransport.new(), {"port": port})
 	else:
-		var address := "127.0.0.1"
-		for a in args:
-			if a.begins_with("--join="):
-				address = a.substr(7)
-		Roomcode.join(NetENetTransport.new(), {"address": address, "port": 47000})
+		Roomcode.join(NetENetTransport.new(), {"address": address, "port": port})
 
 func _add_floor(level: Node3D) -> void:
 	var body := StaticBody3D.new()

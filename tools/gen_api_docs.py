@@ -7,7 +7,7 @@ files = sorted(glob.glob(os.path.join(ROOT, "addons/roomcode/**/*.gd"), recursiv
 classes = []
 for f in files:
     lines = open(f).read().split("\n")
-    cname = None; extends = ""; cdoc = []; signals = []; exports = []; consts = []; funcs = []
+    cname = None; extends = ""; cdoc = []; signals = []; exports = []; consts = []; funcs = []; props = []
     pending = []
     for i, l in enumerate(lines):
         if l.startswith("class_name "): cname = l.split()[1]; continue
@@ -29,6 +29,13 @@ for f in files:
         if m:
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
             exports.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip(), " ".join(pending) or trailing)); pending = []; continue
+        m = re.match(r"^(?:static )?var ([a-z]\w*)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
+        if m:
+            trailing = l.split("##", 1)[1].strip() if "##" in l else ""
+            doc = " ".join(pending) or trailing
+            if doc:
+                props.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip().rstrip(":").strip(), doc))
+            pending = []; continue
         m = re.match(r"^const (\w+)\s*(?::\s*\w+)?\s*:?=\s*([^#]*)", l)
         if m and not m.group(1).startswith("_"):
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
@@ -39,11 +46,11 @@ for f in files:
         if l.strip() == "" or l.startswith("var ") or l.startswith("enum ") or l.startswith("@"):
             if not l.startswith("@"): pending = [] if l.strip() == "" else pending
     if cname:
-        classes.append((cname, extends, cdoc, signals, exports, consts, funcs, os.path.relpath(f, ROOT)))
+        classes.append((cname, extends, cdoc, signals, exports, props, consts, funcs, os.path.relpath(f, ROOT)))
 out.append("## Classes"); out.append("")
-for c in classes: out.append(f"- [{c[0]}](#{c[0].lower()}) extends {c[1]} — `{c[7]}`")
+for c in classes: out.append(f"- [{c[0]}](#{c[0].lower()}) extends {c[1]} — `{c[8]}`")
 out.append("")
-for cname, extends, cdoc, signals, exports, consts, funcs, path in classes:
+for cname, extends, cdoc, signals, exports, props, consts, funcs, path in classes:
     out += [f"## {cname}", "", f"`{path}` · extends `{extends}`", ""]
     if cdoc: out += ["\n".join(cdoc), ""]
     if signals:
@@ -53,6 +60,10 @@ for cname, extends, cdoc, signals, exports, consts, funcs, path in classes:
     if exports:
         out.append("**Exported properties**"); out.append("")
         for n, t, v, d in exports: out.append(f"- `{n}`" + (f" : `{t}`" if t else "") + (f" = `{v}`" if v else "") + (f" — {d}" if d else ""))
+        out.append("")
+    if props:
+        out.append("**Properties**"); out.append("")
+        for n, t, v, d in props: out.append(f"- `{n}`" + (f" : `{t}`" if t else "") + (f" = `{v}`" if v else "") + (f" — {d}" if d else ""))
         out.append("")
     if consts:
         out.append("**Constants**"); out.append("")

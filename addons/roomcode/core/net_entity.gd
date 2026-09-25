@@ -10,6 +10,8 @@ var body: Node3D           ## the parent, when it is a Node3D (props, players, t
 var node: Node             ## the parent, whatever it is (state on a plain Node works too)
 var buffer := NetSnapshotBuffer.new()
 var last_snapshot_tick := -1
+var _proxy_draw := false
+var _saved_interpolation := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
 func _ready() -> void:
 	node = get_parent()
@@ -74,3 +76,24 @@ func write_spawn_state(_w: NetPacketWriter) -> void:
 ## Counterpart of write_spawn_state on the receiving peer.
 func read_spawn_state(_r: NetPacketReader) -> void:
 	pass
+
+## True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and
+## NetTransform place proxies every rendered frame, in _process (priority -20, before game code),
+## at the pose their buffer gives for that frame's render tick, with the body's physics
+## interpolation off: the snapshot interpolation is already smooth at the frame's own time, and the
+## engine's interpolation on top drew the body up to a physics step (a rigid proxy: a network tick)
+## behind it. Leaving proxy mode restores the body's own interpolation mode and resets it.
+func is_drawn_as_proxy() -> bool:
+	return _proxy_draw
+
+## Enter or leave proxy drawing (see is_drawn_as_proxy); a no-op when nothing changes.
+func _set_proxy_draw(on: bool) -> void:
+	if on == _proxy_draw or body == null:
+		return
+	_proxy_draw = on
+	if on:
+		_saved_interpolation = body.physics_interpolation_mode
+		body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	else:
+		body.physics_interpolation_mode = _saved_interpolation
+		body.reset_physics_interpolation()

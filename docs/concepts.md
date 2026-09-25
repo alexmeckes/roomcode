@@ -18,7 +18,21 @@ One transfer mode per channel so the same layout maps onto WebRTC data channels 
 buffers keep their own arrival clock: the sender's current tick is estimated as the newest
 snapshot's tick advanced by wall time since it arrived, so render time does not depend on the RTT
 estimate. Proxies render at `stream_tick - 3 ticks` (100 ms), which absorbs jitter and one lost
-packet at 30 Hz.
+packet at 30 Hz. They are placed every rendered frame (`_process`, priority -20, remote players at
+-21 so props in their hands follow) with physics interpolation off on the body: the sample is
+already the pose for that frame, and the engine's interpolation on top drew a proxy placed in
+`_physics_process` up to a physics step behind, a frozen rigid proxy up to a network tick. The
+host's own simulation, its copies of remote players (walked with `move_and_slide` so they push
+props) and a client's own held or thrown prop stay in `_physics_process` with interpolation on.
+
+Opt-in, `roomcode/tick_in_physics = true` with `tick_rate` equal to the physics tick rate: the tick
+runs first thing in `_physics_process`, once per physics step, so every snapshot carries exactly one
+step's state, read right after it (on its own clock a tick lands 0 to 1 step after the physics
+step, a phase fixed for the run, and uneven frames carry two ticks per step or none: judder). A
+client cannot stretch a physics step, so its time dilation builds up as a fraction of a tick and
+becomes an added tick (two in one step, when behind) or a skipped one (none in a step, when ahead):
+at most one per 20 steps at the 5% cap, none once aligned. `tick_float()` adds the elapsed fraction
+of the physics step.
 
 ## Snapshots
 
@@ -53,6 +67,9 @@ snapshot can never undo a reliable event.
 
 Holder or releaser disconnect: the host takes the prop back from the last known state and
 broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a crash is noticed fast.
+When two peers drop in the same frame, ENet has closed both before the session hears of the first;
+`send` skips any peer the transport reports closed, so the first one's cleanup broadcasts (despawns,
+peer list, a game's `peer_left` handlers) never go to the second.
 
 ## Players
 
@@ -71,7 +88,10 @@ parent's listed properties every tick on the authority and mirrors them on recei
 
 Named events (`Roomcode.send_event`) carry a name and an Array of arguments in one reliable packet:
 `to = 0` reaches everyone including the sender, another id reaches that peer, and clients route
-through the host. Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
+through the host. Before passing a client's event on, the host asks `Roomcode.relay_filter(name,
+args, from)` if one is set; `false` drops the event (not relayed, and a broadcast is not delivered on
+the host either), so guests cannot forge host-only effect events. Unset, everything is relayed.
+Godot's `@rpc` works too, on channel 0 of the same SceneMultiplayer.
 
 ## Animation, death, kill plane
 
@@ -115,7 +135,10 @@ ENet (LAN and dev): the host is created with `max_channels = 0` because Godot 4.
 peers get a 2–4 s timeout and a throttle configuration that can only go up. Ping and pong are
 reliable so acknowledgements keep flowing. The lag simulator wraps the peer as a
 `MultiplayerPeerExtension`, so Godot RPCs and raw packets are delayed, jittered and dropped alike;
-reliable packets are only delayed, matching ENet's guarantees.
+reliable packets are only delayed, matching ENet's guarantees. An incoming packet's delay counts from
+when it reached the socket (not from the poll that read it), so each direction sees one frame of
+rounding as on a real link. With every setting at zero it passes packets straight through, and it
+drops packets queued for a peer that has disconnected.
 
 WebRTC (room codes): the host opens a WebSocket to the Worker's `/create`, receives a code and an
 ICE server list, and creates a `WebRTCMultiplayerPeer` server. A guest connects to `/join/<code>`,

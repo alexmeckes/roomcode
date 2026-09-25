@@ -60,3 +60,26 @@ func test_voice_packet_layout() -> void:
 	assert_true(((seq - last) & 0xFFFF) <= 0x8000, "0 after 65535 is newer")
 	assert_true(((10 - 12) & 0xFFFF) > 0x8000, "10 after 12 is older")
 	done()
+
+func test_anchor_and_bus_hooks() -> void:
+	# Games can move a talker's voice to any node and bus (a ghost avatar on a reverb bus).
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var v := NetVoice.new()
+	var p3 := AudioStreamPlayer3D.new()
+	var anchor := Node3D.new()
+	root.add_child(p3); root.add_child(anchor)
+	anchor.global_position = Vector3(3, 4, 5)
+	var idx := AudioServer.bus_count
+	AudioServer.add_bus(idx); AudioServer.set_bus_name(idx, "TestGhost")
+	v._outputs[7] = {"player": p3}
+	v.anchor_for = func(peer: int) -> Node3D: return anchor if peer == 7 else null
+	v.bus_for = func(peer: int) -> StringName: return &"TestGhost" if peer == 7 else &""
+	v._update_output_positions()
+	assert_vec_almost(p3.global_position, Vector3(3, 4, 5), 0.001, "voice follows the anchor")
+	assert_eq(p3.bus, &"TestGhost", "voice moved to the game's bus")
+	v.bus_for = func(_peer: int) -> StringName: return &"NoSuchBus"
+	v._update_output_positions()
+	assert_eq(p3.bus, &"Master", "an unknown bus falls back to Master")
+	AudioServer.remove_bus(AudioServer.get_bus_index("TestGhost"))
+	p3.queue_free(); anchor.queue_free(); v.free()
+	done()

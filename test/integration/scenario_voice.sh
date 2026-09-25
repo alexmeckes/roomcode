@@ -2,13 +2,14 @@
 # Client A feeds synthetic speech for 5 s. The host must receive it and relay it to client B, and
 # B's Opus playback for A must have queued audio. Through 100 ms lag and 5% loss.
 cd "$(dirname "$0")/../.."
-GODOT="${GODOT:-godot}"; LAG="${LAG:-100}"; LOSS="${LOSS:-0.05}"
+# PORT is the ENet base port (default 47000); this scenario listens on PORT + 960.
+GODOT="${GODOT:-godot}"; PORT="${PORT:-47000}"; LAG="${LAG:-100}"; LOSS="${LOSS:-0.05}"
 mkdir -p test/out; rm -f test/out/v_host.jsonl test/out/v_a.jsonl test/out/v_b.jsonl
-perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --host --port=47960 --bot=observer --log=test/out/v_host.jsonl --exit-after=14 >test/out/v_host.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --host --port=$((PORT + 960)) --bot=observer --log=test/out/v_host.jsonl --exit-after=14 >test/out/v_host.log 2>&1 &
 HP=$!; perl -e 'select(undef,undef,undef,1.5)'
-perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --join --port=47960 --lag="$LAG" --loss="$LOSS" --name=A --bot=observer --voice-sine --log=test/out/v_a.jsonl --exit-after=11 >test/out/v_a.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --join --port=$((PORT + 960)) --lag="$LAG" --loss="$LOSS" --name=A --bot=observer --voice-sine --log=test/out/v_a.jsonl --exit-after=11 >test/out/v_a.log 2>&1 &
 AP=$!
-perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --join --port=47960 --lag="$LAG" --loss="$LOSS" --name=B --bot=observer --log=test/out/v_b.jsonl --exit-after=11 >test/out/v_b.log 2>&1 &
+perl -e 'alarm shift; exec @ARGV' 40 "$GODOT" --headless --path . -- --join --port=$((PORT + 960)) --lag="$LAG" --loss="$LOSS" --name=B --bot=observer --log=test/out/v_b.jsonl --exit-after=11 >test/out/v_b.log 2>&1 &
 BP=$!; wait $AP; wait $BP; wait $HP
 grep -hE "SCRIPT ERROR" test/out/v_host.log test/out/v_a.log test/out/v_b.log | head -5
 python3 - <<'PY'

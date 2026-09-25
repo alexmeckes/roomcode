@@ -1,7 +1,8 @@
 class_name NetTransform
 extends NetEntity
 ## Host-authoritative transform replication for any Node3D (doors, platforms, vehicles).
-## The host sends position and rotation each tick when moved; peers interpolate.
+## The host sends position and rotation each tick when moved; peers interpolate, placing the node
+## every rendered frame with its physics interpolation off (see NetEntity.is_drawn_as_proxy).
 
 @export var send_when_still := false
 @export var interpolation_delay_ticks := -1   ## -1 = project setting
@@ -33,7 +34,11 @@ func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	w.put_quat(_last_sent_rot)
 	w.put_vel(_vel)
 
-## Buffer the pose; _physics_process interpolates.
+func _ready() -> void:
+	super()
+	process_priority = -20   # place the proxy before game code reads it this frame
+
+## Buffer the pose; _process places it.
 func read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void:
 	var pos := r.get_pos()
 	var rot := r.get_quat()
@@ -41,12 +46,18 @@ func read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void:
 	buffer.push(float(tick), pos, rot, vel)
 	last_snapshot_tick = tick
 
+## Host: the velocity sent with the pose.
 func _physics_process(delta: float) -> void:
-	if body == null or session == null or not session.active:
+	if body == null or session == null or not session.active or not session.is_host:
 		return
-	if session.is_host:
-		_vel = (body.global_position - _last_pos) / maxf(delta, 0.0001)
-		_last_pos = body.global_position
+	_vel = (body.global_position - _last_pos) / maxf(delta, 0.0001)
+	_last_pos = body.global_position
+
+## Peers: every rendered frame, the pose at this frame's render tick.
+func _process(_delta: float) -> void:
+	var proxy := body != null and session != null and session.active and not session.is_host
+	_set_proxy_draw(proxy)
+	if not proxy:
 		return
 	var delay := interpolation_delay_ticks if interpolation_delay_ticks >= 0 else NetSchema.interpolation_delay_ticks()
 	var s := buffer.sample(buffer.stream_tick() - delay, session.time.tick_dt)

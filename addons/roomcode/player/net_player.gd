@@ -3,6 +3,9 @@ extends NetEntity
 ## Client-authoritative player replication. The owning client sends pose, look and velocity each
 ## tick; the host relays the latest to everyone; remote peers interpolate. The body is expected to
 ## be a CharacterBody3D with a Head child (pitch) and a hand somewhere below it.
+## Other clients place a remote player every rendered frame with its physics interpolation off (see
+## NetEntity.is_drawn_as_proxy). The host walks its copy of a remote player with move_and_slide in
+## _physics_process instead, so it collides with and pushes simulating props.
 
 @export var head_path: NodePath = ^"Head"
 @export var hand_path: NodePath = ^"Head/Camera/Hand"
@@ -29,6 +32,7 @@ func kind() -> int:
 
 func _ready() -> void:
 	super()
+	process_priority = -21   # place remote players before anything that reads them (props in their hands)
 	head = body.get_node_or_null(head_path) as Node3D
 	if head == null:
 		push_warning("roomcode: NetPlayer on %s has no head at %s; pitch will not replicate (set head_path)" % [body.name, head_path])
@@ -185,6 +189,7 @@ static func push_props(cb: CharacterBody3D, impulse: float) -> void:
 			n.y = minf(n.y, 0.0)  # push sideways/down, never lift
 			rb.apply_impulse(-n * impulse, c.get_position() - rb.global_position)
 
+## Owner: fall-out check. Host: walk remote players (see the class doc).
 func _physics_process(delta: float) -> void:
 	if session == null or not session.active:
 		return
@@ -196,11 +201,13 @@ func _physics_process(delta: float) -> void:
 			if respawn_on_fall:
 				respawn(spawn_position)
 		return
+	if not session.is_host:
+		return   # other clients place remote players in _process
 	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
 	if s.is_empty():
 		return
 	var target: Vector3 = s["pos"]
-	if session.is_host and body is CharacterBody3D:
+	if body is CharacterBody3D:
 		# On the host, walk the remote copy toward its reported position so it collides with and
 		# pushes simulating props. If something blocks it, snap: the client's position is authoritative.
 		var cb := body as CharacterBody3D
@@ -211,6 +218,20 @@ func _physics_process(delta: float) -> void:
 			cb.global_position = target
 	else:
 		body.global_position = target
+	body.rotation.y = (s["rot"] as Quaternion).get_euler().y
+	if head:
+		head.rotation.x = (s["ang"] as Vector3).x
+
+## Other clients: every rendered frame, the remote player's pose at this frame's render tick.
+func _process(_delta: float) -> void:
+	var proxy := session != null and session.active and not session.is_host and not is_local_authority()
+	_set_proxy_draw(proxy)
+	if not proxy:
+		return
+	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
+	if s.is_empty():
+		return
+	body.global_position = s["pos"]
 	body.rotation.y = (s["rot"] as Quaternion).get_euler().y
 	if head:
 		head.rotation.x = (s["ang"] as Vector3).x

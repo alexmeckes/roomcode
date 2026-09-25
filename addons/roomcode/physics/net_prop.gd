@@ -9,6 +9,10 @@ extends NetEntity
 ##               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
 ##   CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand
 ##               (R.E.P.O.'s loop); holders stream hand targets; any number of players can carry it.
+## On a client, whenever another peer has authority (everything but its own hold or throw) the prop
+## is a proxy placed every rendered frame, with physics interpolation off (see
+## NetEntity.is_drawn_as_proxy); that includes riding a remote holder's hand. The host's path, its
+## own hold and its own throw stay in _physics_process.
 
 const REST_FRAMES := 16
 const COHOLD_SPRING := 40.0        ## per unit mass
@@ -52,6 +56,7 @@ func kind() -> int:
 
 func _ready() -> void:
 	super()
+	process_priority = -20   # after remote players (-21), whose hands held props ride
 	rb = body as RigidBody3D
 	if rb == null:
 		push_error("NetProp must be a child of a RigidBody3D")
@@ -539,7 +544,11 @@ func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
 		state = NetSchema.PropState.SIMULATING
 		state_changed.emit(state, holder)
 
-# ---------------------------------------------------------------- per physics frame
+# ---------------------------------------------------------------- per frame
+
+## Client: another peer has authority, so this copy is a proxy placed in _process.
+func _is_proxy() -> bool:
+	return rb != null and session != null and session.active and not session.is_host and authority_peer != session.local_id
 
 func _physics_process(delta: float) -> void:
 	if rb == null or session == null or not session.active:
@@ -547,30 +556,42 @@ func _physics_process(delta: float) -> void:
 	if session.is_host:
 		_host_step(delta)
 		return
+	_set_proxy_draw(_is_proxy())
+	if _proxy_draw:
+		return   # _process places it
 	match state:
 		NetSchema.PropState.HELD:
 			if _hand:
 				rb.global_transform = _hand.global_transform
 		NetSchema.PropState.RELEASED:
-			if is_authority_local():
-				if respawn_at_home and _oob(rb.global_position):
-					# Our throw left the world: hand it back from its home pose, at rest.
-					out_of_bounds.emit()
-					_apply_state(home.origin, home.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO)
-					_finish_release_locally()
-					return
-				if _is_still():
-					_still_frames += 1
-				else:
-					_still_frames = 0
-				if _still_frames >= REST_FRAMES:
-					_finish_release_locally()
+			if respawn_at_home and _oob(rb.global_position):
+				# Our throw left the world: hand it back from its home pose, at rest.
+				out_of_bounds.emit()
+				_apply_state(home.origin, home.basis.get_rotation_quaternion(), Vector3.ZERO, Vector3.ZERO)
+				_finish_release_locally()
+				return
+			if _is_still():
+				_still_frames += 1
 			else:
-				_proxy_step(delta)
-		NetSchema.PropState.SIMULATING, NetSchema.PropState.CO_HELD:
-			_proxy_step(delta)
+				_still_frames = 0
+			if _still_frames >= REST_FRAMES:
+				_finish_release_locally()
+
+## Client proxies: every rendered frame, the pose at this frame's render tick (or the remote
+## holder's hand, or the settle toward the rest pose).
+func _process(delta: float) -> void:
+	var proxy := _is_proxy()
+	_set_proxy_draw(proxy)
+	if not proxy:
+		return
+	match state:
+		NetSchema.PropState.HELD:
+			if _hand:
+				rb.global_transform = _hand.global_transform
 		NetSchema.PropState.AT_REST:
 			_settle_step(delta)
+		_:
+			_proxy_step(delta)
 
 func _is_still() -> bool:
 	return rb.sleeping or (rb.linear_velocity.length_squared() < 0.0001 and rb.angular_velocity.length_squared() < 0.0001)
