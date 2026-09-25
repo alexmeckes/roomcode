@@ -21,6 +21,7 @@ var interpolation: String = NetSchema.interpolation():
 			push_error("roomcode: interpolation must be \"adaptive\" or \"fixed\", not \"%s\" (using adaptive)" % v)
 			v = NetRenderClock.ADAPTIVE
 		interpolation = v
+var _cap_reported := false # the byte cap was too small for an entry (reported once)
 
 ## The tick to draw what `from_peer`'s snapshots describe at, this frame (clients: the host, 1; the
 ## host: the client whose uploads are drawn). Adaptive: that peer's NetRenderClock. Fixed: its
@@ -104,6 +105,12 @@ func _on_tick(tick: int) -> void:
 		entry.clear()
 		e.write_snapshot(entry, tick)
 		if entry.size() == 0 or entry.size() > 255:
+			continue
+		if 11 + entry.size() > cap:
+			# It would never fit, and would stay deferred (and written) every tick.
+			if not _cap_reported:
+				_cap_reported = true
+				push_error("roomcode: roomcode/snapshot_byte_cap %d is too small for a %d-byte entry (%s), which is never sent; raise it to at least %d (266 fits any entry)" % [cap, entry.size(), e.node.name if e.node else e.name, 11 + entry.size()])
 			continue
 		candidates.append([e, entry.bytes()])
 	if candidates.is_empty():

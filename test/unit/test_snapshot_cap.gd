@@ -3,7 +3,8 @@ extends NetTest
 ## instead of sending them (no transport): an entry the cap defers for a peer keeps the body sending
 ## until that peer gets one, also once the body is quiet (a status change, its rest pose) with
 ## rest_keyframe_s 0, where no keyframe would bring it later. The resend ranks 0 for peers that have
-## it, a probe writing the tick again keeps the debt, and a peer that leaves is not waited for.
+## it, a probe writing the tick again keeps the debt, a peer that leaves is not waited for, and an
+## entry the cap can never hold is not sent (nor kept writing).
 
 class CaptureSession extends NetSession:
 	var got := {}   # peer -> Array of [tick, entity id, entry bytes]
@@ -126,6 +127,25 @@ func test_deferred_entries_reach_every_peer() -> void:
 			_tick(s)
 		assert_eq(rest.sent_count, before, "not waiting for peer 3 (leave: %s)" % leave)
 	assert_true(mover.sent_count > 60, "the mover streamed every tick")
+	s.active = false
+	s.free()
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
+	done()
+
+func test_entry_the_cap_cannot_hold() -> void:
+	var old_cap: int = ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200)
+	# Under one body entry (7 + 4 + 26): never sent, and quiet like any resting body (expect one error).
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", 30)
+	var s := _host()
+	var rest := _body(s, Vector3.ZERO, Vector3.ZERO)
+	for i in 20:
+		_tick(s)
+	assert_true(rest.quiet, "the body is quiet")
+	var before := rest.sent_count
+	for i in 5:
+		_tick(s)
+	assert_eq(rest.sent_count, before, "and writes nothing")
+	assert_true(s.got.is_empty(), "no packets: the entry never fits")
 	s.active = false
 	s.free()
 	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
