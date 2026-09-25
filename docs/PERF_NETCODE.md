@@ -42,6 +42,16 @@ Changes to the default path:
   the two. At tick 60 with ±30 ms this took 7 ms off the drawn age (93 to 86 ms, i2m 158 to 152)
   with underruns at 0.2% and no backward steps; the tick 60 and tick 30 ±15 ms rows did not get
   worse (table below). Cost: a second sort of up to 4 s of arrivals every 15 frames.
+- **Hitches no longer teach the adaptive delay** (review of the default flip). One 300 ms stall used
+  to raise the delay toward its 8-tick ceiling for 10 to 25 s, and a sender whose clock snapped
+  forward (every joiner, as the host sees it) was drawn up to 440 ms further back for as long.
+  Packets drained after a local frame stall (NetSession passes `stalled`) no longer count as late;
+  after a gap in arrivals a burst counts once; a timeline that moved later re-anchors after 3 arrivals
+  past a gap instead of 0.5 s; one that moved earlier (a clock snap, a queue draining) is detected,
+  its older arrivals are forgotten and the anchor catches up at 0.25 ticks per tick. Lateness is
+  measured against the anchor. The bias hold doubles only when a decay brought underruns back and
+  halves after a quiet hold, so a deep spike every minute no longer ratchets the bias. Recovery now
+  takes 1 to 2 s in every case simulated (table below); the steady-state delay moved by 0.01 tick at most.
 - **Snapshots read rigid bodies from the physics server** (`NetEntity.rigid_state`). A live body's
   node shows the step before until the next physics frame starts, so every host-simulated prop used
   to go out a step late. This change is measured and strictly better (i2m 165 to 146 ms in the default
@@ -111,8 +121,10 @@ newest tick. **Steps back** counts how often the drawn world jumped backwards in
 | 30, ±15 ms | 143 / **107** | 206 / **166** | 0.02% / 0.36% | 0 / 0 |
 | 30, ±30 ms | 141 / **118** | 201 / **186** | 0.02% / 0.27% | 88 / **0** |
 
-Agreement within 5 cm stayed at 99.5% or better in every row. Adaptive wins every case at the
-default tick rate of 30. At tick 60 with ±30 ms jitter it drew 13 ms further back than fixed. Fixed
+Agreement within 5 cm stayed at 99.5% or better in every row. Adaptive draws closer (23 to 43 ms less
+age) in every case at the default tick rate of 30, at the cost of a few more underruns (under 1%;
+fixed also agreed slightly better at ±30 ms, 99.8% against 99.6%). At tick 60 with ±30 ms jitter it
+drew 13 ms further back than fixed. Fixed
 gets there by running ahead on early packets, and pays with 1.3% underruns and about 7 backward
 steps a second. Adaptive is the default anyway: no backward steps at every tick rate, and a closer
 picture everywhere else. The staleness cover (next table) cut that 13 ms to about 5.
@@ -120,7 +132,7 @@ picture everywhere else. The staleness cover (next table) cut that 13 ms to abou
 ### Render clock, staleness cover
 
 Adaptive before (`15cf4b0`) and after, interleaved run by run, 3 runs each, LAG 40, 2% loss, free
-tick mode. The i2m column includes the host's share, which in free mode depends on the phase of the
+tick mode, measured on a loaded machine (other Godot projects running). The i2m column includes the host's share, which in free mode depends on the phase of the
 host's tick against physics per run (up to a step); the tick 60 ±15 ms row was run again with
 `after_physics`, which removes that.
 
@@ -135,8 +147,36 @@ Against fixed in the same session (tick 60, ±30 ms, 3 runs each, interleaved): 
 1.43% underruns, 424 steps back a minute; adaptive 84 ms, 0.27%, none. A game at tick 60 on very
 jittery links that prefers those 5 ms can set "fixed".
 
-With both features on (tick 60, LAG 40), i2m falls from 165 ms to about 131 ms. The `run_all`
-latency scenario measured i2m 132 ms, host share 13.9 ms, step→send 0.6 ms and 0.09% underruns.
+With both features on (tick 60, LAG 40, ±15 ms, 2% loss, after_physics and the default adaptive
+clock before the staleness cover), the `run_all` latency scenario measured i2m 129 / 133 ms, host
+share 12.9 ms, step→send 1.0 ms, 0.16% underruns and no backward steps (one run, `PERF.md`), against
+165 ms before either feature.
+
+After the hitch fixes (next section), one run of the target row (tick 60, ±30 ms, free, loaded
+machine): age 89 ms, delay 4.95 ticks, i2m 144 / 159 ms, 0.09% underruns, 99.9% agreement, no
+backward steps; the three pooled staleness-cover runs above had 86 ms, 4.74, 152 / 179, 0.19%. The
+final `run_all` latency step (tick 60, ±15 ms, after_physics): i2m 138 / 159 ms, age 80 ms, delay
+3.59 ticks, 0.21% underruns, no backward steps (one run; `PERF.md` has both).
+
+### Render clock, hitches
+
+`NetRenderClock` alone, fed simulated arrivals (40 ms one way, ±5 ms, a frame every 1/60 s; the
+review's scratch simulation, one run per row, no machine noise). Settled drawn age, the worst second
+after the event, and the seconds until the age is back within 10 ms of settled:
+
+| Event (tick 30) | Before the fix: worst / back after | After: worst / back after | Fixed: worst |
+|---|---|---|---|
+| Receiver stalls 300 ms (a load, a shader compile) | 283 ms / 25 s | 100 ms (none) / 0 s | 157 ms |
+| Sender's numbering jumps +10 (a client's clock snap, the host's view) | 540 ms / 25 s | 377 ms (the jump itself) / 2 s | 167 ms |
+| Latency 140 → 40 ms (a queue drains) | 264 ms / 15 s | 161 ms / 1 s | 155 ms |
+| Client stalls 300 ms, its pong snaps it back 100 ms later (the host's view) | 289 ms / 25 s | 162 ms / 2 s | 150 ms |
+| Sender stalls 300 ms, catches up 4 ticks, loses the rest (clients during a host's level change) | 149 ms / 6 s, 52 underrun frames | 100 ms / 1 s, 28 frames | 151 ms, 13 frames |
+
+Settled: adaptive 100 ms, fixed 150 ms. Tick 60 shows the same pattern (receiver stall 183 → 75 ms
+worst, 15 s → none; numbering jump 300 → 180 ms, 15 → 1 s). The render tick never ran backwards in
+any row. The rest after a moved timeline is inherent: the render already drew past the lost ticks and
+holds until the stream catches up (fixed steps back instead). `test_render_clock.gd` has one case per
+row.
 
 ### Bodies and the plane encoding
 

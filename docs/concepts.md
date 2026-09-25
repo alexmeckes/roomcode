@@ -41,10 +41,12 @@ ticks. One cover is 1 tick plus the 98th percentile of how late snapshots come. 
 the newest snapshot gets for all but 1% of the time: a frame only runs past the data when nothing at
 or after its tick has arrived, and when jitter spans several ticks packets overtake each other, so
 this one is the smaller there (about 0.4 ticks at tick 60 with +-30 ms). The bias rises when over 1%
-of the frames in 2 s were drawn past the newest snapshot and decays only after a hold that doubles
-each time underruns return. The delay starts at `interpolation_delay_ticks` (3), moves at bounded
-rates, never runs backwards, and re-anchors at once when the sender's timeline moves (a host
-hitch). Custom entities call `sample_drawn()` (or
+of the frames in 2 s were drawn past the newest snapshot and decays after a hold, which doubles only
+when a decay brought the underruns back. The delay starts at `interpolation_delay_ticks` (3), moves
+at bounded rates and never runs backwards. Hitches do not teach it: packets drained after a local
+frame stall do not count as late, a burst after a gap in arrivals counts once, a sender timeline that
+moved later (a host hitch) re-anchors within a few arrivals, and one that moved earlier (a client's
+clock snapping forward, a queue draining) is caught up within a second or two. Custom entities call `sample_drawn()` (or
 sample their buffer at `render_tick()`) to line up with the built-in ones; `drawn_tick` and
 `drawn_mode` say what was drawn. `"fixed"` is the opt-out. Snapshot buffers keep their own arrival
 clock: the sender's current tick is estimated as the newest snapshot's tick advanced by wall time

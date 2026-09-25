@@ -144,13 +144,20 @@ tradeoff is the tick 60, +-30 ms row: 13 ms more drawn age, in exchange for no b
 test (60 ms one way, no jitter, tick 30, one run) measures a client lag of 0.130 m at 1 m/s, against
 0.175 m with the fixed delay in the 2026-09-14 run above.
 
+Both features on, the `run_all` latency step after the flip (tick 60, LAG 40, +-15 ms, 2% loss,
+`TICK_MODE=after_physics`, default adaptive clock before the staleness cover; one run,
+`test/out/latency/summary.json`): i2m 129 / 133 (29), p2p 147 / 180, host share 12.9 (p95 20.3),
+step to send 1.0 (p95 1.5), down + render 72.2, age 81 ms, delay 3.50 ticks, underruns 0.16%, agree
+100.0%, no backward steps.
+
 Staleness cover (2026-09-25). The delay was 1 tick + the 98th percentile of lateness + 0.1 + bias:
 enough for the next snapshot to be in almost always. A frame only underruns when nothing at or past
 its tick has arrived, though, and with jitter over several ticks packets overtake each other, so on
 the +-30 ms row that covered more than needed (0.06% underruns). `NetRenderClock` now also measures
 how old the newest snapshot gets against the fastest path for all but 1% of the time (`staleness`,
 from the stretches each newest tick held) and builds on the smaller of the two. Adaptive before
-(`15cf4b0`) against after, interleaved run by run, 3 runs each, LAG 40, 2% loss, free tick mode:
+(`15cf4b0`) against after, interleaved run by run, 3 runs each, LAG 40, 2% loss, free tick mode,
+measured on a loaded machine (other Godot projects running at the same time):
 
 | Tick, jitter | Build | drawn age median | delay (ticks) | i2m median / p95 (n) | p2p median / p95 | host share | down + render | underruns | agree (5 cm) | err p99 | steps back /min |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -172,3 +179,31 @@ part of i2m. Error p99 flips between 0.0 and 3-5 cm per run (it lands on the 1% 
 the turns): at tick 60 +-15 ms free it was 0.0 in the three before runs and in one of the three
 after runs, and 0.0 in all six after_physics runs; agreement within 5 cm was 99.96% before and
 99.97% after.
+
+Hitches (2026-09-25, review of the default flip). One 300 ms stall on the receiver raised the
+adaptive delay toward its ceiling for 10 to 25 s, and a sender whose timeline moved earlier (a
+client's clock snapping forward as the host sees it, a queue draining) was drawn up to 440 ms
+further back for as long; fixed was untouched. Since then drained-after-stall arrivals do not count as
+late, a burst after a gap counts once, a later timeline re-anchors 3 arrivals after a gap, an earlier
+one is detected and caught up, and lateness is measured against the anchor. `NetRenderClock` alone
+on simulated arrivals (40 ms, +-5 ms, 60 fps, one run each), worst second after the event and the
+time back to within 10 ms of settled (adaptive settles at 100 ms at tick 30, fixed at 150 ms):
+
+| Event, tick 30 | before | after | fixed worst |
+|---|---|---|---|
+| receiver stalls 300 ms | 283 ms, 25 s | 100 ms, 0 s | 157 ms |
+| sender numbering +10 | 540 ms, 25 s | 377 ms (the jump), 2 s | 167 ms |
+| latency 140 to 40 ms | 264 ms, 15 s | 161 ms, 1 s | 155 ms |
+| client stalls 300 ms, pong snaps it back (host's view) | 289 ms, 25 s | 162 ms, 2 s | 150 ms |
+| sender stalls 300 ms, loses 5 ticks | 149 ms, 6 s (52 underrun frames) | 100 ms, 1 s (28) | 151 ms (13) |
+
+Steady links (+-15 and +-30 ms, 2% loss, ticks 30 and 60) gave the same delay and age, within 0.01 tick,
+before and after. One run of the tick 60 +-30 ms scenario afterwards (free,
+loaded machine, before the last change to how an earlier timeline is detected, which the steady
+simulations do not exercise): age 89 ms, delay 4.95, i2m 144 / 159 (30), underruns 0.09%, agree
+99.9%, no backward steps. The `run_all` latency steps with everything in (one run each, loaded
+machine): tick 60 +-15 ms after_physics on the default clock, i2m 138 / 159 (30), host share 13.8,
+step to send 0.7, age 80 ms, delay 3.59, underruns 0.21%, agree 99.9%, no backward steps; the same
+link on "fixed" (free tick), i2m 154 / 171, age 89 ms, underruns 0.02%, 263 steps back a minute. A first attempt at that run failed its check (28.7% underruns) because the machine
+stalled: every process fell to 27-40 fps for 4 s; the delay went to its ceiling during that and was
+still 0.8 ticks high 10 s later, as it falls 0.01 ticks per tick.

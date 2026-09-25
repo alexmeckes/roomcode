@@ -21,8 +21,10 @@ for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin
   step "scenario $s" sh -c "test/integration/scenario_$s.sh 2>&1 | grep -q '^PASS'"
 done
 # The latency probe with the opt-in tick mode (every scenario, this one too, draws with the default
-# adaptive render clock; test/integration/render_clock.gd compares it with "fixed").
+# adaptive render clock), then once more on the "fixed" opt-out, end to end
+# (test/integration/render_clock.gd also compares the two in process).
 step "scenario latency (after_physics)" sh -c "TICK_MODE=after_physics test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
+step "scenario latency (fixed opt-out)" sh -c "INTERP=fixed OUT=test/out/latency_fixed test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
 echo "$results"
 echo
 [ $fail -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED (logs in test/out/)"
