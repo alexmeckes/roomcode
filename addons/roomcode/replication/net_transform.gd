@@ -5,7 +5,7 @@ extends NetEntity
 ## every rendered frame with its physics interpolation off (see NetEntity.is_drawn_as_proxy).
 
 @export var send_when_still := false
-@export var interpolation_delay_ticks := -1   ## -1 = project setting
+@export var interpolation_delay_ticks := -1   ## -1 = the session's render tick (roomcode/interpolation); >= 0 pins this fixed delay
 
 var _last_sent_pos := Vector3.INF
 var _last_sent_rot := Quaternion.IDENTITY
@@ -38,6 +38,12 @@ func _ready() -> void:
 	super()
 	process_priority = -20   # place the proxy before game code reads it this frame
 
+## A pinned interpolation_delay_ticks behind the buffer's arrival clock, else NetEntity's.
+func render_tick() -> float:
+	if interpolation_delay_ticks >= 0:
+		return buffer.stream_tick() - float(interpolation_delay_ticks)
+	return super()
+
 ## Buffer the pose; _process places it.
 func read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void:
 	var pos := r.get_pos()
@@ -59,8 +65,7 @@ func _process(_delta: float) -> void:
 	_set_proxy_draw(proxy)
 	if not proxy:
 		return
-	var delay := interpolation_delay_ticks if interpolation_delay_ticks >= 0 else NetSchema.interpolation_delay_ticks()
-	var s := buffer.sample(buffer.stream_tick() - delay, session.time.tick_dt)
+	var s := sample_drawn()
 	if s.is_empty():
 		return
 	body.global_position = s["pos"]

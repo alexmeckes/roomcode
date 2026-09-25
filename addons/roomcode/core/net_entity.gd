@@ -10,6 +10,10 @@ var body: Node3D           ## the parent, when it is a Node3D (props, players, t
 var node: Node             ## the parent, whatever it is (state on a plain Node works too)
 var buffer := NetSnapshotBuffer.new()
 var last_snapshot_tick := -1
+## Proxies: the render tick this entity was last placed at (sample_drawn), -1 before the first.
+var drawn_tick := -1.0
+## Proxies: how the buffer sampled at drawn_tick: "interp", "extrap" or "hold" ("" before the first).
+var drawn_mode := ""
 var _proxy_draw := false
 var _saved_interpolation := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
@@ -90,6 +94,35 @@ static func rigid_state(rb: RigidBody3D) -> Array:
 	return [xf.origin, xf.basis.get_rotation_quaternion(),
 		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY) as Vector3,
 		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY) as Vector3]
+
+## The peer whose snapshots fill this entity's buffer: the host (1) on a client; on the host, the
+## owner (NetProp: the releaser whose throw it replays).
+func stream_source() -> int:
+	if session == null or not session.is_host:
+		return 1
+	return owner_peer
+
+## The tick to draw this entity at now. With NetSession.interpolation "adaptive", the session's
+## render tick for stream_source() (the same for every entity drawn from that peer this frame);
+## otherwise, or before that clock has a snapshot, the buffer's own arrival clock minus
+## roomcode/interpolation_delay_ticks.
+func render_tick() -> float:
+	if session and session.interpolation == NetRenderClock.ADAPTIVE:
+		var rt := session.render_tick(stream_source())
+		if rt >= 0.0:
+			return rt
+	return buffer.stream_tick() - float(NetSchema.interpolation_delay_ticks())
+
+## Sample the buffer at render_tick() and remember drawn_tick and drawn_mode: what NetProp,
+## NetPlayer and NetTransform place their proxies with, and what a custom entity should use. Returns
+## {pos, rot, lin, ang, mode}, or {} while the buffer is empty.
+func sample_drawn() -> Dictionary:
+	var rt := render_tick()
+	var s := buffer.sample(rt, session.time.tick_dt)
+	if not s.is_empty():
+		drawn_tick = rt
+		drawn_mode = String(s["mode"])
+	return s
 
 ## True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and
 ## NetTransform place proxies every rendered frame, in _process (priority -20, before game code),

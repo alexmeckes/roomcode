@@ -3,7 +3,8 @@ extends SceneTree
 ## on (as in the project). A host and a client session in one process over localhost ENet; the host
 ## moves a NetTransform, a NetProp (a RigidBody3D coasting at 3 m/s) and its own NetPlayer at 3 m/s.
 ## On the client, a probe that runs after every other _process each rendered frame compares where
-## each proxy is drawn with the pose its buffer gives for this frame's render tick. Drawn: what
+## each proxy is drawn with the pose its buffer gives for the render tick it was drawn at this frame
+## (NetEntity.drawn_tick). Drawn: what
 ## SceneTreeFTI hands the renderer at the end of the frame, that is the engine's interpolation for
 ## this frame (get_global_transform_interpolated) for an interpolated body, else the body's
 ## transform once every _process has run. Placing proxies in _physics_process drew them up to a
@@ -27,10 +28,11 @@ class Probe extends Node:
 		for pair in entities:
 			var label: String = pair[0]
 			var e: NetEntity = pair[1]
-			if e.buffer.size() < 2:
+			if e.buffer.size() < 2 or e.drawn_tick < 0.0:
 				continue
-			var delay := float(NetSchema.interpolation_delay_ticks())
-			var s := e.buffer.sample(e.buffer.stream_tick() - delay, e.session.time.tick_dt)
+			# The pose for the tick it was drawn at this frame (NetEntity.drawn_tick): recomputing the
+			# render tick here would see a later time than the proxy did, off by the speed times the gap.
+			var s := e.buffer.sample(e.drawn_tick, e.session.time.tick_dt)
 			# get_global_transform_interpolated() is the frame-start pass; a body that is not
 			# interpolated is drawn where it stands after _process (the frame-end pass).
 			var interpolated := e.body.is_physics_interpolated_and_enabled()

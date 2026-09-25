@@ -65,6 +65,7 @@ func _apply_netcode_settings() -> void:
 		Roomcode.time.set("tick_in_physics", true)
 	if opts.has("interpolation"):
 		ProjectSettings.set_setting("roomcode/interpolation", String(opts["interpolation"]))
+		Roomcode.set("interpolation", String(opts["interpolation"]))
 
 ## `--key=value` and `--flag` from the command line; `?key=value&flag` from the URL on the web.
 func _parse() -> void:

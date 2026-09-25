@@ -17,8 +17,15 @@ One transfer mode per channel so the same layout maps onto WebRTC data channels 
 0.5 s; a pong carries the host's tick, and the client snaps or time-dilates onto it. Snapshot
 buffers keep their own arrival clock: the sender's current tick is estimated as the newest
 snapshot's tick advanced by wall time since it arrived, so render time does not depend on the RTT
-estimate. Proxies render at `stream_tick - 3 ticks` (100 ms), which absorbs jitter and one lost
-packet at 30 Hz. They are placed every rendered frame (`_process`, priority -20, remote players at
+estimate. By default (`roomcode/interpolation = "fixed"`) proxies render at `stream_tick - 3 ticks`
+(100 ms), which absorbs jitter and one lost packet at 30 Hz. That clock snaps whenever a packet
+disagrees with it by more than a tick, backwards too, so on a jittery link the drawn world steps back
+now and then. `"adaptive"` draws everything from one peer's snapshots at one shared tick, that peer's
+`NetRenderClock` (`Roomcode.render_tick()`): it follows the fastest recent arrivals and stays behind
+them by 1 tick plus the 98th percentile of how late snapshots come, plus underrun feedback, never
+below 1.5 ticks; it moves at bounded rates and never runs backwards. Custom entities call
+`sample_drawn()` (or sample their buffer at `render_tick()`) to line up with the built-in ones. Proxies
+are placed every rendered frame (`_process`, priority -20, remote players at
 -21 so props in their hands follow) with physics interpolation off on the body: the sample is
 already the pose for that frame, and the engine's interpolation on top drew a proxy placed in
 `_physics_process` up to a physics step behind, a frozen rigid proxy up to a network tick. The

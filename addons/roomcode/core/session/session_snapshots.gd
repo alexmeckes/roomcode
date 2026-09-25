@@ -1,7 +1,66 @@
 class_name NetSessionSnapshots
 extends NetSessionEntities
 ## Layer 4 of NetSession: the per-tick snapshot exchange with the per-peer priority accumulator and
-## the byte cap.
+## the byte cap, and the render clocks (one NetRenderClock per peer whose snapshots arrive here).
+
+## How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before
+## host() or join()). "fixed": each proxy draws its buffer's arrival clock minus
+## roomcode/interpolation_delay_ticks. "adaptive": everything drawn from one peer's snapshots draws
+## that peer's NetRenderClock tick, whose delay follows the measured arrival jitter.
+var interpolation: String = NetSchema.interpolation()
+var _render_clocks := {}   # sending peer -> NetRenderClock
+var _render_cache := {}    # sending peer -> [frame key, render tick]
+
+## The tick to draw what `from_peer`'s snapshots describe at, this frame (clients: the host, 1; the
+## host: the client whose uploads are drawn). Adaptive: that peer's NetRenderClock. Fixed: its
+## arrival clock minus roomcode/interpolation_delay_ticks (the built-in proxies use their own
+## buffers' arrival clocks then, within a fraction of a tick of this). The same value for every call
+## in one frame (each physics frame is its own), so custom entities and effects sampled with it line
+## up with NetProp, NetPlayer and NetTransform. -1 before the first snapshot from that peer.
+func render_tick(from_peer: int = 1) -> float:
+	var c: NetRenderClock = _render_clocks.get(from_peer)
+	if c == null or not c.ready():
+		return -1.0
+	var key := -1 - Engine.get_physics_frames() if Engine.is_in_physics_frame() else Engine.get_process_frames()
+	var cached: Array = _render_cache.get(from_peer, [])
+	if not cached.is_empty() and int(cached[0]) == key:
+		return float(cached[1])
+	c.adaptive = interpolation == NetRenderClock.ADAPTIVE
+	var rt := c.render_tick(_now_in_ticks())
+	_render_cache[from_peer] = [key, rt]
+	return rt
+
+## The render delay for `from_peer`'s snapshots, in ticks: adaptive, behind the fastest arrivals
+## (NetRenderClock.delay); fixed, roomcode/interpolation_delay_ticks.
+func render_delay(from_peer: int = 1) -> float:
+	var c: NetRenderClock = _render_clocks.get(from_peer)
+	if c and interpolation == NetRenderClock.ADAPTIVE:
+		return c.delay
+	return float(NetSchema.interpolation_delay_ticks())
+
+## The NetRenderClock of `from_peer`'s snapshots (delay, lateness, underruns), or null before the first.
+func render_clock(from_peer: int = 1) -> NetRenderClock:
+	return _render_clocks.get(from_peer)
+
+func _now_in_ticks() -> float:
+	return float(Time.get_ticks_usec()) / 1000000.0 * float(time.tick_rate)
+
+func _render_clock_for(peer: int) -> NetRenderClock:
+	var c: NetRenderClock = _render_clocks.get(peer)
+	if c == null:
+		c = NetRenderClock.new(time.tick_rate, float(NetSchema.interpolation_delay_ticks()), interpolation == NetRenderClock.ADAPTIVE)
+		_render_clocks[peer] = c
+	return c
+
+func _on_left() -> void:
+	_render_clocks.clear()
+	_render_cache.clear()
+	super()
+
+func _on_peer_gone(id: int, was_in_game: bool) -> void:
+	_render_clocks.erase(id)
+	_render_cache.erase(id)
+	super(id, was_in_game)
 
 func _on_tick(tick: int) -> void:
 	if not active or local_id == 0:
@@ -66,6 +125,8 @@ func _send_snapshot_to(peer: int, tick: int, candidates: Array, cap: int) -> voi
 
 func _on_snapshot(from: int, r: NetPacketReader) -> void:
 	var tick := r.get_u32()
+	if is_host or from == 1:
+		_render_clock_for(from).note(tick, _now_in_ticks())
 	var count := r.get_u16()
 	for i in count:
 		if r.remaining() < 4:

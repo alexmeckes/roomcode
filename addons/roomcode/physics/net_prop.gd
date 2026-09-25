@@ -287,14 +287,15 @@ func _finish_release_locally() -> void:
 	_visual_offset = Vector3.ZERO
 	state_changed.emit(state, holder)
 
-## Client: the host took the prop back (timeout or its own decision). Become a proxy, smoothly.
-func _end_release_window(st: Array) -> void:
+## Client: the host took the prop back (timeout or its own decision). Become a proxy, smoothly. The
+## state goes into the buffer at the event's tick, on the host's timeline like the snapshots after it.
+func _end_release_window(st: Array, at_tick: float) -> void:
 	var here := rb.global_position
 	_make_proxy()
 	authority_peer = 1
 	state = NetSchema.PropState.SIMULATING
 	buffer.clear()
-	buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
+	buffer.push(at_tick, st[0], st[1], st[2], st[3])
 	_visual_offset = here - st[0]
 	if _visual_offset.length() > 1.5:
 		_visual_offset = Vector3.ZERO
@@ -319,6 +320,9 @@ func _host_take_over(st: Array, tell_releaser: int = 0) -> void:
 # ---------------------------------------------------------------- events
 
 ## GRAB / GRAB_ACK / GRAB_DENIED / RELEASE / REST / RELEASE_END / HANDBACK / COHOLD_*; see the class doc.
+## A state an event carries enters the buffer at the event's tick (the sender's timeline, which its
+## snapshots share), not this peer's clock, which runs a one-way trip ahead of the arriving stream:
+## the proxy would be drawn gliding toward a pose placed in the stream's future.
 func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 	var event_tick := r.get_u32()
 	# Any event from the host resets the stream: snapshots older than it are stale and must not
@@ -390,7 +394,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 				_make_proxy()
 				rb.global_transform = Transform3D(Basis(st[1]), st[0])
 				buffer.clear()
-				buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
+				buffer.push(float(event_tick), st[0], st[1], st[2], st[3])
 				_latest_state = st
 				state_changed.emit(state, holder)
 				session.broadcast_entity_event(self, NetSchema.Packet.RELEASE, _state_payload_from(st), from)
@@ -403,7 +407,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 				state = NetSchema.PropState.SIMULATING
 				_make_proxy()
 				buffer.clear()
-				buffer.push(float(session.time.tick), st[0], st[1], st[2], st[3])
+				buffer.push(float(event_tick), st[0], st[1], st[2], st[3])
 				rb.global_transform = Transform3D(Basis(st[1]), st[0])
 				_visual_offset = Vector3.ZERO
 				state_changed.emit(state, holder)
@@ -419,7 +423,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			r.get_u16()
 			var st := r.get_body_state()
 			if state == NetSchema.PropState.RELEASED and is_authority_local():
-				_end_release_window(st)
+				_end_release_window(st, float(event_tick))
 		NetSchema.Packet.COHOLD_UPDATE:
 			if session.is_host:
 				return
@@ -459,7 +463,7 @@ func handle_event(type: int, from: int, r: NetPacketReader) -> void:
 			holder = 0
 			_make_proxy()
 			buffer.clear()
-			buffer.push(float(session.time.tick), pos, rot)
+			buffer.push(float(event_tick), pos, rot)
 			rb.global_transform = Transform3D(Basis(rot), pos)
 			_visual_offset = (here - pos) if (here - pos).length() < 1.0 else Vector3.ZERO
 			state_changed.emit(state, holder)
@@ -483,6 +487,12 @@ func on_peer_left(peer: int) -> void:
 	_host_take_over(st)
 
 # ---------------------------------------------------------------- snapshots
+
+## The host replays a released prop from its releaser's uploads; a client draws the host's stream.
+func stream_source() -> int:
+	if session == null or not session.is_host:
+		return 1
+	return authority_peer
 
 ## Fast, recently touched and near the receiving peer's player ranks higher under the byte cap.
 func send_priority(to_peer: int) -> float:
@@ -657,7 +667,7 @@ func _cohold_step() -> void:
 	rb.apply_torque(-rb.angular_velocity * COHOLD_ANGULAR_DAMP * m)
 
 func _proxy_step(delta: float) -> void:
-	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
+	var s := sample_drawn()
 	if s.is_empty():
 		return
 	_visual_offset = _visual_offset.lerp(Vector3.ZERO, clampf(SMOOTH_RATE * delta, 0.0, 1.0))

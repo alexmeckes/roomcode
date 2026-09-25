@@ -87,8 +87,18 @@ static func tick_mode() -> String:
 static func tick_in_physics() -> bool:
 	return tick_mode() == "after_physics"
 
+## Project setting roomcode/interpolation_delay_ticks (default 3): the fixed render delay, and where
+## the adaptive one starts.
 static func interpolation_delay_ticks() -> int:
 	return int(ProjectSettings.get_setting("roomcode/interpolation_delay_ticks", 3))
+
+## Project setting roomcode/interpolation: "fixed" (the default) or "adaptive"; see NetRenderClock.
+static func interpolation() -> String:
+	var m := String(ProjectSettings.get_setting("roomcode/interpolation", "fixed"))
+	if m != "fixed" and m != "adaptive":
+		push_error("roomcode: roomcode/interpolation is \"%s\"; use \"fixed\" or \"adaptive\" (using fixed)" % m)
+		return "fixed"
+	return m
 
 ## Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
 static func signal_url() -> String:
