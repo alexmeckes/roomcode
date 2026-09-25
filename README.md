@@ -132,6 +132,7 @@ test/integration/scenario_stress.sh                # 200 boxes, two players shov
 test/integration/scenario_hazard.sh                # throw into a pit, fall out, die, spectate, respawn
 test/integration/scenario_rejoin.sh                # @rpc chat, scored events, leave, rejoin with score and slot
 test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
+test/integration/scenario_latency.sh               # input to drawn motion (i2m), the host's share, underruns
 test/integration/scenario_crossnet.sh              # a GitHub Actions runner joins from another network
 test/run_all.sh                                    # all of the above with a pass/fail table
 node infra/signaling/test/signaling.test.mjs       # the Worker alone (SIGNAL_BASE=wss://... for the live one)
@@ -146,7 +147,7 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 - `addons/roomcode/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
 - `addons/roomcode/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
 - `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit
-- `addons/roomcode/replication` snapshot buffer, `NetTransform`
+- `addons/roomcode/replication` snapshot buffer, `NetTransform`, `NetRenderClock` (adaptive render delay)
 - `addons/roomcode/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
 - `addons/roomcode/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
 - `addons/roomcode/ui` `NetHud` overlay, `NetLobby` panel
