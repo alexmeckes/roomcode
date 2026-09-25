@@ -17,7 +17,7 @@ step "unit tests"            alarm 120 "$GODOT" --headless --path . -s test/run_
 step "worker protocol test"  sh -c 'cd infra/signaling && node test/signaling.test.mjs'
 step "integration (in-process)" test/run_integration.sh
 step "minimal sample smoke"  test/integration/minimal_smoke.sh
-for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit; do
+for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit bodies; do
   step "scenario $s" sh -c "test/integration/scenario_$s.sh 2>&1 | grep -q '^PASS'"
 done
 # The latency probe with the opt-in modes (the other scenarios run the defaults).
