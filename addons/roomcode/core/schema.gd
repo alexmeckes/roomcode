@@ -69,10 +69,23 @@ static func world_bound() -> float:
 static func tick_rate() -> int:
 	return int(ProjectSettings.get_setting("roomcode/tick_rate", 30))
 
-## Project setting roomcode/tick_in_physics (default false): NetTime ticks once per physics step
-## when tick_rate equals the physics tick rate. See NetTime.
+## Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset,
+## the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
+static func tick_mode() -> String:
+	var m := String(ProjectSettings.get_setting("roomcode/tick_mode", ""))
+	if m == "":
+		if bool(ProjectSettings.get_setting("roomcode/tick_in_physics", false)):
+			push_warning("roomcode: roomcode/tick_in_physics is deprecated; set roomcode/tick_mode=\"after_physics\" instead")
+			return "after_physics"
+		return "free"
+	if m != "free" and m != "after_physics":
+		push_error("roomcode: roomcode/tick_mode is \"%s\"; use \"free\" or \"after_physics\" (running free)" % m)
+		return "free"
+	return m
+
+## Deprecated: tick_mode() is "after_physics".
 static func tick_in_physics() -> bool:
-	return bool(ProjectSettings.get_setting("roomcode/tick_in_physics", false))
+	return tick_mode() == "after_physics"
 
 static func interpolation_delay_ticks() -> int:
 	return int(ProjectSettings.get_setting("roomcode/interpolation_delay_ticks", 3))

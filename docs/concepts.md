@@ -25,14 +25,19 @@ already the pose for that frame, and the engine's interpolation on top drew a pr
 host's own simulation, its copies of remote players (walked with `move_and_slide` so they push
 props) and a client's own held or thrown prop stay in `_physics_process` with interpolation on.
 
-Opt-in, `roomcode/tick_in_physics = true` with `tick_rate` equal to the physics tick rate: the tick
-runs first thing in `_physics_process`, once per physics step, so every snapshot carries exactly one
-step's state, read right after it (on its own clock a tick lands 0 to 1 step after the physics
-step, a phase fixed for the run, and uneven frames carry two ticks per step or none: judder). A
-client cannot stretch a physics step, so its time dilation builds up as a fraction of a tick and
-becomes an added tick (two in one step, when behind) or a skipped one (none in a step, when ahead):
-at most one per 20 steps at the 5% cap, none once aligned. `tick_float()` adds the elapsed fraction
-of the physics step.
+Opt-in, `roomcode/tick_mode = "after_physics"` with the physics rate a whole multiple of
+`tick_rate`: every tick carries the physics step that completes it and goes out as soon as that
+step's results can be read, first thing in the render frame's `_process` after the step, or at the
+start of the next step (the `physics_frame` signal, before any `_physics_process`) when the frame runs
+another one. On its own clock a host tick lands 0 to 1 step after the step it carries, a phase fixed
+for the run, and uneven frames carry two ticks per step or none (judder). A rigid body's node only
+shows a step's result from the start of the next physics frame, so snapshots read a live body from
+the physics server (`NetEntity.rigid_state`), in either mode. A client cannot stretch a physics step,
+so its time dilation builds up as a fraction of a tick and becomes an added tick (two at once, when
+behind) or a skipped one (none, when ahead): at most one per 20 ticks at the 5% cap, none once
+aligned. `tick_float()` adds the steps since the tick's step and the elapsed fraction of the current
+one. The older `roomcode/tick_in_physics = true` selects this mode (deprecated: it used to tick at the
+start of the next physics frame, a whole step after the state it carried).
 
 ## Snapshots
 

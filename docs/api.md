@@ -62,6 +62,7 @@ Subclasses decide what they write into snapshots and how they consume them.
 - `on_peer_left(_peer: int) -> void` — Called on the host when a peer leaves, for ownership cleanup.
 - `write_spawn_state(_w: NetPacketWriter) -> void` — Called on a peer that just joined so the host can describe extra state (beyond spawn args).
 - `read_spawn_state(_r: NetPacketReader) -> void` — Counterpart of write_spawn_state on the receiving peer.
+- `static rigid_state(rb: RigidBody3D) -> Array` — [position, rotation, linear velocity, angular velocity] of a rigid body after its latest physics step. Outside a physics frame a live body's node still shows the step before (the engine copies step results into the nodes at the start of the next physics frame), so a snapshot written in _process from the node carries state a step old; the physics server already has the step's result. A frozen body is moved through its node, so it is read from there.
 - `is_drawn_as_proxy() -> bool` — True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and NetTransform place proxies every rendered frame, in _process (priority -20, before game code), at the pose their buffer gives for that frame's render tick, with the body's physics interpolation off: the snapshot interpolation is already smooth at the frame's own time, and the engine's interpolation on top drew the body up to a physics step (a rigid proxy: a network tick) behind it. Leaving proxy mode restores the body's own interpolation mode and resets it.
 
 ## NetOptions
@@ -167,31 +168,50 @@ host validates. Late joiners and peers finishing a level load get the full state
 `addons/roomcode/core/net_time.gd` · extends `Node`
 
 Fixed-rate network tick. The host is the reference clock; clients align to it from PONG
-replies (snap when far, time-dilate when close).
-By default the tick runs on its own clock in _process, decoupled from physics, so a tick can land
-anywhere between two physics steps (a snapshot then carries state 0 to one step old, the phase
-fixed for a run, and a frame can carry two ticks and one step or the reverse: judder).
-With the project setting roomcode/tick_in_physics on and tick_rate equal to
-Engine.physics_ticks_per_second, it ticks once per physics step instead, first thing in
-_physics_process (process_physics_priority -100): every network tick carries exactly one physics
-step and reads the state right after it. On the host that is exact. A client cannot stretch a
-physics step to time-dilate, so the dilation accumulates as a fraction of a tick, and when that
-reaches a whole tick the client emits two ticks in one step (it was behind) or none (it was
-ahead). At the 5% dilation cap that is one added or skipped tick per 20 steps at most; a client
-in step with the host adds or skips none. With the rates unequal the setting is ignored (warning).
+replies (snap when far, time-dilate when close). Each tick emits `ticked`, from which the session
+writes and sends that tick's snapshot. Two modes (project setting roomcode/tick_mode):
+"free" (the default): the tick runs on its own clock in _process, decoupled from physics. On the
+host a tick lands 0 to one physics step after the step whose state it sends, the phase fixed for a
+run, and a frame can carry two ticks and one step or the reverse (judder).
+"after_physics": the physics tick rate must be a whole multiple of tick_rate (equal, or 2x, ...).
+Every tick then carries the physics step that completes it and goes out as soon as that step's
+results can be read: first thing in the render frame's _process (priority -100) after the step,
+or, when the frame runs another physics step first, at the start of that step (SceneTree
+physics_frame, before any _physics_process), where the engine has just copied the results into
+the nodes. No tick waits for a later step, none repeats a step, and every snapshot carries exactly
+the steps since the last. NetProp reads a live body from the physics server (NetEntity.rigid_state),
+which already holds the step's result in _process. A client cannot stretch a physics step to
+time-dilate, so its dilation accumulates as a fraction of a tick and becomes one added tick (two
+at once, when behind) or one skipped tick (none, when ahead): at most one per 20 ticks at the 5%
+cap, none once aligned. With the physics rate not a multiple of tick_rate the mode falls back to
+"free" with a warning. The older setting roomcode/tick_in_physics = true selects "after_physics"
+(deprecated; it used to tick at the start of the next physics frame, a step late).
 
 **Signals**
 
-- `ticked(tick: int)`
+- `ticked(tick: int)` — a network tick; the session sends its snapshot from here, handlers connected later run after it
 
 **Properties**
 
-- `tick_in_physics` : `bool` = `NetSchema.tick_in_physics()` — Tick from _physics_process (see the class doc). Read from roomcode/tick_in_physics at creation.
+- `tick_rate` : `int` = `NetSchema.tick_rate()` — Network ticks per second (roomcode/tick_rate at creation). Every peer must use the same.
+- `tick_dt` = `1.0 / 30.0` — Seconds per tick: 1 / tick_rate, set in _ready (set both when changing the rate later).
+- `tick` = `0` — The latest tick emitted.
+- `rtt_ms` = `0.0` — Client: the smoothed round trip to the host, from pongs (ms).
+- `is_authority` = `true` — True on the host, whose clock is the reference; clients align theirs to it (adopt).
+- `tick_mode` : `String` = `NetSchema.tick_mode()` — FREE or AFTER_PHYSICS (see the class doc). Read from roomcode/tick_mode at creation; set it before the session starts.
+- `tick_in_physics` : `bool` — Deprecated alias: true is tick_mode AFTER_PHYSICS, false FREE.
+
+**Constants**
+
+- `FREE` = `"free"` — roomcode/tick_mode: the tick runs on its own clock
+- `AFTER_PHYSICS` = `"after_physics"` — roomcode/tick_mode: each tick right after its physics step
 
 **Methods**
 
-- `in_physics_mode() -> bool` — True while ticks come from physics steps: tick_in_physics is on and tick_rate equals Engine.physics_ticks_per_second.
-- `tick_float() -> float` — Current tick with the fractional part since it started (for smooth interpolation). In physics mode: the tick plus the fraction of the physics step elapsed (0 inside a physics frame) plus the client's pending dilation, so it can differ from `tick` by up to a tick either way.
+- `steps_per_tick() -> int` — Physics steps per network tick: Engine.physics_ticks_per_second / tick_rate when that is a whole number, else 0.
+- `is_after_physics() -> bool` — True while ticks follow physics steps: tick_mode is AFTER_PHYSICS and the physics rate is a whole multiple of tick_rate (otherwise the clock runs free, with a warning once).
+- `in_physics_mode() -> bool` — Deprecated name of is_after_physics().
+- `tick_float() -> float` — Current tick with the fractional part since it started (for smooth interpolation). After physics: the tick the latest completed step belongs to (counted from the start of that step, before it is emitted), plus the steps since, plus the fraction of the current one (0 inside a physics frame), plus the client's pending dilation; it can differ from `tick` by up to a tick either way.
 - `reset_alignment() -> void` — Forget the client-side alignment (dilation, pending phase, RTT estimate): a new session starts.
 - `ms_to_ticks(ms: float) -> float` — Milliseconds expressed in ticks at the configured tick rate.
 - `adopt(host_tick_at_pong: float, rtt: float) -> void` — Client side: align to the host clock given the host's tick at the time it answered our ping.
@@ -273,7 +293,8 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static is_entity_event(type: int) -> bool` — Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 - `static world_bound() -> float`
 - `static tick_rate() -> int`
-- `static tick_in_physics() -> bool` — Project setting roomcode/tick_in_physics (default false): NetTime ticks once per physics step when tick_rate equals the physics tick rate. See NetTime.
+- `static tick_mode() -> String` — Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset, the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
+- `static tick_in_physics() -> bool` — Deprecated: tick_mode() is "after_physics".
 - `static interpolation_delay_ticks() -> int`
 - `static signal_url() -> String` — Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
 - `static app_key() -> String` — App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
@@ -462,7 +483,7 @@ own hold and its own throw stay in _physics_process.
 - `send_priority(to_peer: int) -> float` — Fast, recently touched and near the receiving peer's player ranks higher under the byte cap.
 - `should_send_from_host() -> bool` — Streams while host-simulated, co-held, or relaying a releaser.
 - `should_send_from_client() -> bool` — Streams while this peer is the releaser or a co-holder (hand target).
-- `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B].
+- `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B]. A live body is read from the physics server (NetEntity.rigid_state): its latest step, which the node only shows a frame later.
 - `read_snapshot(from: int, tick: int, r: NetPacketReader) -> void` — Host: releaser state or a holder's hand target. Client: the host's stream into the buffer.
 
 ## NetAnimation
@@ -665,7 +686,9 @@ due time, before the inner peer's own poll. An incoming packet's delay counts fr
 reached the socket (drawn from the interval since the previous poll read it), not from the poll
 that drained it, and it is delivered at the first poll at or after that time plus the delay.
 Counting from the drain added a second frame of rounding (about +8 ms at 60 fps).
-With every setting at zero (`enabled` false) packets pass straight through with no queueing.
+With every setting at zero (`enabled` false) packets pass straight through with no queueing. An
+outgoing packet with no delay to add (latency and jitter zero, only loss set) goes straight
+through too when nothing is queued ahead of it, so it leaves in the frame it was sent.
 Packets queued for, or sent to, a peer that has disconnected are dropped (counted in
 stats["dropped_gone"]).
 
