@@ -9,8 +9,10 @@ extends SceneTree
 ## planes. The depth never travels in the snapshots, so the SPAWN must carry it past int16's 327.67 m
 ## and the host must start from the position SPAWN carries: every peer must hold each entity at the
 ## host's depth to within 1 mm (a disagreement is a whole cm), the host within 1 cm of the depth it
-## asked for, and draw it within 0.5 m of the host in the plane (the render delay at 1.5 m/s). The
-## body's state is 14 bytes (wide).
+## asked for, and draw it within 0.5 m of the host in the plane (the render delay at 1.5 m/s). A
+## client's bodies must sit at that depth in the physics server too (a frozen kinematic proxy that
+## Jolt never moved along its locked normal kept the offset body 3 mm off between draws). The body's
+## state is 14 bytes (wide).
 ## Then client C joins pretending its roomcode/world_bound is 100 m (int16 positions) while it reads
 ## WELCOME: it must push an error (expected in the log), end its session with "world_bound_mismatch"
 ## before session_started or any spawn, and the host must drop it.
@@ -192,6 +194,10 @@ func _check_depths() -> void:
 			fails.append("%s: the mover's depth is %.3f m, the host's %.3f m" % [s.name, pm.y, hm.y])
 		if absf(po.z - ho.z) > 0.001:
 			fails.append("%s: the offset body's depth is %.3f m, the host's %.3f m" % [s.name, po.z, ho.z])
+		var jb := _physics_pos(cb.rb)
+		var jo := _physics_pos(co.rb)
+		if absf(jb.z - hb.z) > 0.001 or absf(jo.z - ho.z) > 0.001:
+			fails.append("%s: the physics server has the bodies at depths %.3f and %.3f m, the host %.3f and %.3f m" % [s.name, jb.z, jo.z, hb.z, ho.z])
 		if cb.drawn_tick < 0.0 or Vector2(pb.x - hb.x, pb.y - hb.y).length() > 0.5:
 			fails.append("%s: the body is drawn %s, the host has it at %s" % [s.name, str(pb), str(hb)])
 		if cm.drawn_tick < 0.0 or Vector2(pm.x - hm.x, pm.z - hm.z).length() > 0.5:
@@ -199,6 +205,10 @@ func _check_depths() -> void:
 		if co.drawn_tick < 0.0 or Vector2(po.x - ho.x, po.y - ho.y).length() > 0.5:
 			fails.append("%s: the offset body is drawn %s, the host has it at %s" % [s.name, str(po), str(ho)])
 	print(line)
+
+func _physics_pos(rb: RigidBody3D) -> Vector3:
+	var xf: Transform3D = PhysicsServer3D.body_get_state(rb.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM)
+	return xf.origin
 
 func _rigid(n: String) -> RigidBody3D:
 	var rb := RigidBody3D.new()

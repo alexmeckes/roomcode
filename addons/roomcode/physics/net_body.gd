@@ -139,6 +139,9 @@ func _ready() -> void:
 		var p := rb.global_position
 		_depth = NetSchema.snap_cm(NetPlane.depth(plane, p))
 		rb.global_position = p + _normal * (_depth - NetPlane.depth(plane, p))
+		# The node would tell the physics server at the next transform flush, by when a client's body
+		# is a frozen kinematic proxy that Jolt never moves along its locked normal: teleport it now.
+		PhysicsServer3D.body_set_state(rb.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, rb.global_transform)
 		_base = rb.global_basis.get_rotation_quaternion()
 		_base_inv = _base.inverse()
 		if lock_axes:
