@@ -133,6 +133,36 @@ func test_passthrough_when_all_zero() -> void:
 	srv.leave(); cli.leave()
 	done()
 
+## Only loss set: a sent packet has no delay to wait for, so it goes to ENet at once (the frame it
+## was sent in, not the next poll), unreliable packets are still dropped, and order holds.
+func test_loss_only_sends_at_once() -> void:
+	var pair := _connect_pair(0.0, 0.0, {"lag_sim": true, "loss": 0.5})
+	var srv: NetENetTransport = pair[0]
+	var cli: NetENetTransport = pair[1]
+	assert_true(srv.lag_sim != null and srv.lag_sim.enabled, "host wrapped, simulation on")
+	var cid := cli.peer.get_unique_id()
+	srv.peer.set_target_peer(cid)
+	srv.peer.transfer_channel = 2
+	srv.peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	srv.peer.put_packet(PackedByteArray([1]))
+	assert_eq(srv.lag_sim.queued(), 0, "reliable packet went straight to ENet")
+	srv.peer.transfer_channel = 1
+	srv.peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	for i in 200:
+		srv.peer.put_packet(PackedByteArray([2, i]))
+	assert_eq(srv.lag_sim.queued(), 0, "unreliable packets went straight to ENet or were dropped")
+	# The client reads them without the host polling again.
+	var got := 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 300:
+		_pump([cli.peer], 5)
+		while cli.peer.get_available_packet_count() > 0:
+			cli.peer.get_packet()
+			got += 1
+	assert_true(got > 40 and got < 160, "about half of 201 arrived without a host poll (got %d)" % got)
+	srv.leave(); cli.leave()
+	done()
+
 ## The wrapper must not keep itself alive through the inner peer's signal connections.
 func test_no_reference_cycle() -> void:
 	var p := ENetMultiplayerPeer.new()
