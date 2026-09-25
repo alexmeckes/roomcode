@@ -56,8 +56,14 @@ func put_bytes_raw(b: PackedByteArray) -> void:
 static func _q(v: float, scale: float) -> int:
 	return int(clampf(roundf(v * scale), NetSchema.S16_MIN, NetSchema.S16_MAX))
 
-## 6 bytes. Centimetre precision inside +-327 m.
-func put_pos(p: Vector3) -> void:
+## 6 bytes. Centimetre precision inside +-327 m, or 9 bytes with `wide` (int24, +-83 km; the SPAWN
+## position when NetSchema.wide_positions()).
+func put_pos(p: Vector3, wide: bool = false) -> void:
+	if wide:
+		put_s24(int(roundf(p.x * NetSchema.POS_SCALE)))
+		put_s24(int(roundf(p.y * NetSchema.POS_SCALE)))
+		put_s24(int(roundf(p.z * NetSchema.POS_SCALE)))
+		return
 	_buf.put_16(_q(p.x, NetSchema.POS_SCALE))
 	_buf.put_16(_q(p.y, NetSchema.POS_SCALE))
 	_buf.put_16(_q(p.z, NetSchema.POS_SCALE))

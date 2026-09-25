@@ -119,3 +119,19 @@ func test_body_state_2d_wide() -> void:
 	var c := NetPacketReader.new(w.bytes()).get_pos2()
 	assert_almost(c.x, 327.67, 0.001, "narrow clamps"); assert_almost(c.y, -327.68, 0.001)
 	done()
+
+func test_pos_wide() -> void:
+	# The SPAWN position in a wide world: a plane-locked entity's depth comes only from it.
+	var w := NetPacketWriter.new()
+	var p := Vector3(12345.678, -603.217, 80000.004)
+	w.put_pos(p, true)
+	w.put_u8(7)
+	assert_eq(w.size(), 10, "wide position is 9 bytes")
+	var r := NetPacketReader.new(w.bytes())
+	var q := r.get_pos(true)
+	assert_true(q.distance_to(p) <= 0.0087, "wide position %s" % str(q))
+	assert_almost(q.y, -603.22, 0.0001, "cm grid")
+	assert_eq(r.get_u8(), 7, "reads exactly 9 bytes")
+	w.clear(); w.put_pos(Vector3(0, 0, 512.35))
+	assert_almost(NetPacketReader.new(w.bytes()).get_pos().z, 327.67, 0.001, "narrow clamps")
+	done()

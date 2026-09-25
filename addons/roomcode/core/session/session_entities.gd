@@ -61,7 +61,8 @@ func _spawn_packet(id: int) -> PackedByteArray:
 	w.put_u16(id)
 	w.put_u8(d["scene"])
 	w.put_u32(d["owner"])
-	w.put_pos(d["pos"])
+	# int24 per axis in a wide world: a plane-locked entity's depth comes only from here.
+	w.put_pos(d["pos"], NetSchema.wide_positions())
 	w.put_bytes(d["args"])
 	var e = registry.get_entity(id)
 	if e:
@@ -99,7 +100,7 @@ func _on_spawn(from: int, r: NetPacketReader) -> void:
 	var id := r.get_u16()
 	var scene_index := r.get_u8()
 	var owner := r.get_u32()
-	var pos := r.get_pos()
+	var pos := r.get_pos(NetSchema.wide_positions())
 	var args := r.get_bytes()
 	if registry.has(id):
 		return

@@ -62,8 +62,12 @@ func get_bytes_raw(n: int) -> PackedByteArray:
 	var r := _buf.get_data(n)
 	return r[1]
 
-## Position quantized to cm (6 bytes).
-func get_pos() -> Vector3:
+## Position quantized to cm (put_pos): 6 bytes, or 9 with `wide`.
+func get_pos(wide: bool = false) -> Vector3:
+	if wide:
+		var x := get_s24()
+		var y := get_s24()
+		return Vector3(x, y, get_s24()) / NetSchema.POS_SCALE
 	return Vector3(_buf.get_16(), _buf.get_16(), _buf.get_16()) / NetSchema.POS_SCALE
 
 ## Smallest-three quaternion (7 bytes).

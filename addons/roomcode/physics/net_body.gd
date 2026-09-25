@@ -30,9 +30,10 @@ extends NetEntity
 ## along the normal, no rotation about the in-plane axes). With `compact` (the default) the snapshot
 ## carries 2D state: position 2 x int16 cm (int24 when roomcode/world_bound is over 327 m), the angle
 ## about the normal (u16), linear velocity 2 x int16 mm/s and angular velocity about the normal (int16):
-## 12 bytes instead of 25. The depth along the normal (snapped to the cm grid in _ready) and the
-## rotation the body had in _ready are the same on every peer and never travel, so a plane-locked
-## body must only turn about the normal from its scene rotation.
+## 12 bytes instead of 25. The depth along the normal (snapped to the cm grid in _ready; a spawned
+## body's comes from the SPAWN position, int24 cm per axis in a wide world) and the rotation the body
+## had in _ready are the same on every peer and never travel, so a plane-locked body must only turn
+## about the normal from its scene rotation.
 ## Tick mode: with roomcode/tick_mode "after_physics" every snapshot carries exactly the physics steps
 ## since the last one; on the free clock a tick can repeat or skip a step (judder on a fast body). The
 ## render clock: NetSession.interpolation "adaptive" (the default) draws every body at one shared

@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 7   # 7: INPUT (NetInput), BODY_SYNC and Kind.BODY (NetBody), 2D states
+const PROTOCOL_VERSION := 7   # 7: INPUT (NetInput), BODY_SYNC and Kind.BODY (NetBody), 2D states, wide SPAWN position
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -71,8 +71,8 @@ const ANGLE_SCALE := 65536.0 / TAU   ## one angle (2D states): a full turn in a 
 static func world_bound() -> float:
 	return float(ProjectSettings.get_setting("roomcode/world_bound", 300.0))
 
-## Do 2D positions need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres
-## hold (327.67 m); every peer must agree, so it comes from the project setting.
+## Do 2D positions and the SPAWN position need int24 per axis? Only when roomcode/world_bound is past
+## what int16 centimetres hold (327.67 m); every peer must agree, so it comes from the project setting.
 static func wide_positions() -> bool:
 	return world_bound() > S16_MAX / POS_SCALE
 
