@@ -62,6 +62,12 @@ func send_priority(_to_peer: int) -> float:
 func write_snapshot(_w: NetPacketWriter, _tick: int) -> void:
 	pass
 
+## The byte cap left the entry write_snapshot wrote at `tick` out of `peer`'s packet. It goes out on a
+## later tick, with more priority, while the entity stays a candidate: one that stops sending once it
+## has sent (NetBody at rest) must stay one until that peer has it.
+func snapshot_deferred(_peer: int, _tick: int) -> void:
+	pass
+
 ## Consume exactly the bytes written by write_snapshot on the sending peer.
 func read_snapshot(_from: int, _tick: int, _r: NetPacketReader) -> void:
 	pass

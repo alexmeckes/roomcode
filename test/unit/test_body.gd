@@ -1,0 +1,165 @@
+extends NetTest
+## NetBody on a host under the snapshot byte cap, through a session that records each peer's packets
+## instead of sending them (no transport): an entry the cap defers for a peer keeps the body sending
+## until that peer gets one, also once the body is quiet (a status change, its rest pose) with
+## rest_keyframe_s 0, where no keyframe would bring it later. A peer that leaves is not waited for.
+
+class CaptureSession extends NetSession:
+	var got := {}   # peer -> Array of [tick, entity id, entry bytes]
+	func send(bytes: PackedByteArray, to: int, _channel: int, _reliable: bool) -> void:
+		var r := NetPacketReader.new(bytes)
+		if r.get_u8() != NetSchema.Packet.SNAPSHOT:
+			return
+		var tick := r.get_u32()
+		var count := r.get_u16()
+		for i in count:
+			var id := r.get_u16()
+			r.get_u8()
+			var n := r.get_u8()
+			if not got.has(to):
+				got[to] = []
+			(got[to] as Array).append([tick, id, r.get_bytes_raw(n)])
+
+class StatusBody extends RigidBody3D:
+	var flag := 0
+	func write_status(w: NetPacketWriter) -> void:
+		w.put_u8(flag)
+
+func test_deferred_entries_reach_every_peer() -> void:
+	var old_cap: int = ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200)
+	# One body entry per packet: 7-byte header + 4-byte entry header + 25-byte state + 1 status byte.
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", 37)
+	var s := CaptureSession.new()
+	s.isolated_multiplayer = true
+	s.is_host = true
+	s.active = true
+	s.local_id = 1
+	for id in [1, 2, 3]:
+		s.peers[id] = {"state": NetSessionBase.PeerState.IN_GAME, "name": "p%d" % id, "rtt_ms": 0.0, "ready": false}
+	(Engine.get_main_loop() as SceneTree).root.add_child(s)
+	# The mover streams every tick and outranks the resting body (priority 2.5 against 1.0).
+	var mover := _body(s, Vector3.ZERO, Vector3(5, 0, 0))
+	var rest := _body(s, Vector3(3, 0, 0), Vector3.ZERO)
+	var srb := rest.rb as StatusBody
+	for i in 20:
+		_tick(s)
+	assert_true(rest.quiet, "the resting body is quiet")
+	var before := rest.sent_count
+	for i in 5:
+		_tick(s)
+	assert_eq(rest.sent_count, before, "a quiet body sends nothing (rest_keyframe_s 0)")
+
+	# A status change the cap defers for every peer.
+	s._priority.clear()
+	srb.flag = 1
+	var t0 := s.time.tick + 1
+	_tick(s)
+	assert_true(_last(s, 2, rest.net_id, t0).is_empty() and _last(s, 3, rest.net_id, t0).is_empty(), "the status change was deferred for both peers")
+	for i in 10:
+		_tick(s)
+	for p in [2, 3]:
+		var e := _last(s, p, rest.net_id, t0)
+		assert_eq(_status(e), 1, "peer %d got status 1 after the deferral" % p)
+	before = rest.sent_count
+	for i in 5:
+		_tick(s)
+	assert_eq(rest.sent_count, before, "quiet again once every peer has it")
+
+	# Selected for peer 3, deferred for peer 2.
+	s._priority.clear()
+	s._priority[3] = {rest.net_id: 10.0}
+	srb.flag = 2
+	t0 = s.time.tick + 1
+	_tick(s)
+	assert_true(not _last(s, 3, rest.net_id, t0).is_empty() and _last(s, 2, rest.net_id, t0).is_empty(), "peer 3 has status 2, peer 2 was deferred")
+	for i in 10:
+		_tick(s)
+	var e2 := _last(s, 2, rest.net_id, t0)
+	assert_eq(_status(e2), 2, "peer 2 got status 2 after the deferral")
+	before = rest.sent_count
+	for i in 5:
+		_tick(s)
+	assert_eq(rest.sent_count, before, "quiet again once peer 2 has it")
+
+	# The body moves and stops; every tick of its rest window is deferred for peer 2.
+	srb.position = Vector3(6, 0, 0)
+	srb.linear_velocity = Vector3(1, 0, 0)
+	s._priority.clear()
+	s._priority[2] = {rest.net_id: 10.0}
+	t0 = s.time.tick + 1
+	_tick(s)
+	assert_true(not _last(s, 2, rest.net_id, t0).is_empty(), "peer 2 saw it move")
+	srb.position = Vector3(6.5, 0, 0)
+	srb.linear_velocity = Vector3.ZERO
+	t0 = s.time.tick + 1
+	for i in 20:
+		s._priority[2] = {rest.net_id: -5.0}
+		_tick(s)
+		if rest.quiet:
+			break
+	assert_true(_last(s, 2, rest.net_id, t0).is_empty(), "peer 2 got nothing while the body came to rest")
+	s._priority.clear()
+	for i in 10:
+		_tick(s)
+	var er := _last(s, 2, rest.net_id, t0)
+	assert_true(not er.is_empty() and NetPacketReader.new(er[2]).get_body_state()[0].distance_to(Vector3(6.5, 0, 0)) < 0.01,
+		"peer 2 got the rest pose after the deferral")
+	before = rest.sent_count
+	for i in 5:
+		_tick(s)
+	assert_eq(rest.sent_count, before, "quiet again once peer 2 has the rest pose")
+
+	# Deferred for peer 3, which then joins a level (BODY_SYNC) or leaves: not waited for.
+	for leave in [false, true]:
+		s._priority.clear()
+		s._priority[2] = {rest.net_id: 10.0}
+		s._priority[3] = {rest.net_id: -5.0}
+		srb.flag += 1
+		t0 = s.time.tick + 1
+		_tick(s)
+		assert_true(_last(s, 3, rest.net_id, t0).is_empty(), "deferred for peer 3 (leave: %s)" % leave)
+		if leave:
+			s.peers.erase(3)
+			s._priority.erase(3)
+			rest.on_peer_left(3)
+		else:
+			s.peer_level_ready.emit(3)
+		before = rest.sent_count
+		for i in 5:
+			_tick(s)
+		assert_eq(rest.sent_count, before, "not waiting for peer 3 (leave: %s)" % leave)
+	assert_true(mover.sent_count > 60, "the mover streamed every tick")
+	s.active = false
+	s.free()
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
+	done()
+
+func _body(s: NetSession, at: Vector3, vel: Vector3) -> NetBody:
+	var rb := StatusBody.new()
+	rb.freeze = true   # read from the node: no physics steps in a unit test
+	rb.position = at
+	rb.linear_velocity = vel
+	var nb := NetBody.new()
+	nb.rest_keyframe_s = 0.0
+	rb.add_child(nb)
+	s.add_child(rb)
+	return nb
+
+func _tick(s: NetSession) -> void:
+	s.time.tick += 1
+	s.time.ticked.emit(s.time.tick)
+
+## The status byte an entry carried (the last byte), -1 for no entry.
+func _status(e: Array) -> int:
+	if e.is_empty():
+		return -1
+	var b: PackedByteArray = e[2]
+	return b[b.size() - 1]
+
+## The newest entry `peer` got for entity `id` at or after tick `from`: [tick, id, bytes], or [].
+func _last(s: CaptureSession, peer: int, id: int, from: int) -> Array:
+	var out: Array = []
+	for e in s.got.get(peer, []):
+		if int(e[0]) >= from and int(e[1]) == id:
+			out = e
+	return out

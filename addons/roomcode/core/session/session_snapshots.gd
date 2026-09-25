@@ -117,7 +117,7 @@ func _on_tick(tick: int) -> void:
 
 ## One peer's packet for this tick. If everything fits under the cap it is a single packet with every
 ## entry (the common case). Otherwise entries are ranked by accumulated priority and the lowest are
-## deferred to a later tick, gaining priority while they wait.
+## deferred to a later tick, gaining priority while they wait (NetEntity.snapshot_deferred).
 func _send_snapshot_to(peer: int, tick: int, candidates: Array, cap: int) -> void:
 	var total := 7
 	for c in candidates:
@@ -142,6 +142,7 @@ func _send_snapshot_to(peer: int, tick: int, candidates: Array, cap: int) -> voi
 				prio[(r[1][0] as NetEntity).net_id] = 0.0
 			else:
 				stats_snapshot["deferred"] += 1
+				(r[1][0] as NetEntity).snapshot_deferred(peer, tick)
 		_priority[peer] = prio
 	var w := NetPacketWriter.new()
 	w.put_u8(NetSchema.Packet.SNAPSHOT); w.put_u32(tick); w.put_u16(chosen.size())

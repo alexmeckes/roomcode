@@ -15,8 +15,10 @@ extends NetEntity
 ##   [state: 25 bytes, or 12 with `plane` and `compact`][write_status(w) bytes, if it has the method]
 ## Once it has held still for REST_TICKS ticks (asleep, or within REST_EPS of where it stopped) it
 ## only sends a keyframe every `rest_keyframe_s` (lost packets), or at once when its status bytes
-## change. A peer that joins gets the state reliably (BODY_SYNC), so a body resting away from its
-## level position is right from the first frame.
+## change. An entry the snapshot byte cap deferred for a peer keeps coming until that peer has one
+## (NetEntity.snapshot_deferred): under the cap a status change or the rest pose is late, never lost.
+## A peer that joins gets the state reliably (BODY_SYNC), so a body resting away from its level
+## position is right from the first frame.
 ## Clients: the body is a frozen kinematic proxy placed every rendered frame (_process, priority -20,
 ## before game code reads it) at the pose sampled at the session's render tick (sample_drawn), with
 ## physics interpolation off; the body script's apply_status(status) gets the newest status whose tick
@@ -95,6 +97,9 @@ var _tick_state: Array = []      # host: the state read for that tick
 var _tick_status := PackedByteArray()
 var _sent_status := PackedByteArray()
 var _synced_status := false      # host: _sent_status is what clients have
+var _owed := {}                  # host: peers the byte cap kept the body's latest news from
+var _was_owed := {}              # host: _owed before this tick's entry
+var _news := false               # host: this tick's entry is news (moving, settling, a new status)
 var _rest := 0
 var _rest_pos := Vector3.INF
 var _rest_rot := Quaternion.IDENTITY
@@ -169,6 +174,7 @@ func _on_session_ended(_reason: String) -> void:
 	_rest = 0
 	_rest_pos = Vector3.INF
 	_synced_status = false
+	_owed.clear()
 	quiet = false
 
 func _configure(is_host: bool) -> void:
@@ -211,7 +217,7 @@ func should_send_from_host() -> bool:
 		_rest_pos = _tick_state[0]
 		_rest_rot = _tick_state[1]
 	quiet = _rest > REST_TICKS
-	if not quiet or not _synced_status or _tick_status != _sent_status:
+	if not quiet or not _synced_status or _tick_status != _sent_status or not _owed.is_empty():
 		_decision = true
 	else:
 		var every := roundi(rest_keyframe_s * float(session.time.tick_rate))
@@ -233,11 +239,25 @@ func write_snapshot(w: NetPacketWriter, tick: int) -> void:
 	write_state(w, st)
 	w.put_bytes_raw(sb)
 	sent_bytes += w.size() - start
+	# Every peer gets this entry but those the cap defers it for (snapshot_deferred).
+	_news = not quiet or not _synced_status or sb != _sent_status
+	_was_owed = _owed
+	_owed = {}
 	_sent_status = sb
 	_synced_status = true
 	sent_count += 1
 	sent_tick = tick
 	sent_state = st
+
+## The byte cap deferred this tick's entry for `peer`: keep sending, quiet or not, until it has one.
+## A resend (a keyframe, or the entry repeated for another peer) is owed only to a peer owed already.
+func snapshot_deferred(peer: int, _tick: int) -> void:
+	if _news or _was_owed.has(peer):
+		_owed[peer] = true
+
+## A peer that left is not waited for.
+func on_peer_left(peer: int) -> void:
+	_owed.erase(peer)
 
 ## Writes [pos, rot, lin, ang] in this body's encoding (3D, or 2D in its plane).
 func write_state(w: NetPacketWriter, st: Array) -> void:
@@ -276,6 +296,7 @@ func _on_peer_joined(peer: int) -> void:
 	write_state(w, _tick_state if fresh else NetEntity.rigid_state(rb))
 	w.put_bytes_raw(_tick_status if fresh else _status_bytes())
 	session.send_entity_event(self, NetSchema.Packet.BODY_SYNC, w.bytes(), peer)
+	_owed.erase(peer)   # it has the state and status now
 
 func _status_bytes() -> PackedByteArray:
 	if not rb.has_method(&"write_status"):

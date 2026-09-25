@@ -63,6 +63,7 @@ Subclasses decide what they write into snapshots and how they consume them.
 - `should_send_from_client() -> bool` — Client: include this entity in the tick's upload to the host?
 - `send_priority(_to_peer: int) -> float` — Relative importance of this entity's snapshot for a given peer this tick. Accumulates across ticks while the entity is left out of a capped packet, so nothing starves. Default: everything equal.
 - `write_snapshot(_w: NetPacketWriter, _tick: int) -> void` — Write this entity's snapshot body. The session writes the [id, kind, len] prefix.
+- `snapshot_deferred(_peer: int, _tick: int) -> void` — The byte cap left the entry write_snapshot wrote at `tick` out of `peer`'s packet. It goes out on a later tick, with more priority, while the entity stays a candidate: one that stops sending once it has sent (NetBody at rest) must stay one until that peer has it.
 - `read_snapshot(_from: int, _tick: int, _r: NetPacketReader) -> void` — Consume exactly the bytes written by write_snapshot on the sending peer.
 - `handle_event(_type: int, _from: int, _r: NetPacketReader) -> void` — Reliable entity-scoped events (grab, release, rest...). The [type, id] prefix is already consumed.
 - `on_peer_left(_peer: int) -> void` — Called on the host when a peer leaves, for ownership cleanup.
@@ -569,6 +570,8 @@ leaves); the host simulates every NetBody.
 - `should_send_from_host() -> bool` — Host: every tick while it moves, then a keyframe now and then (see the class doc). Decided once per tick: calling it again in the same tick returns the same answer.
 - `static at_rest(rest_pos: Vector3, rest_rot: Quaternion, pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3) -> bool` — Pure: is a body at `pos`/`rot` moving at `lin`/`ang` still at rest where it stopped (`rest_pos`/`rest_rot`), within REST_EPS?
 - `write_snapshot(w: NetPacketWriter, tick: int) -> void` — [state][status bytes]: the state after the latest physics step (read once per tick) and what the body script's write_status(w) writes.
+- `snapshot_deferred(peer: int, _tick: int) -> void` — The byte cap deferred this tick's entry for `peer`: keep sending, quiet or not, until it has one. A resend (a keyframe, or the entry repeated for another peer) is owed only to a peer owed already.
+- `on_peer_left(peer: int) -> void` — A peer that left is not waited for.
 - `write_state(w: NetPacketWriter, st: Array) -> void` — Writes [pos, rot, lin, ang] in this body's encoding (3D, or 2D in its plane).
 - `read_state(r: NetPacketReader) -> Array` — Reads what write_state wrote, as [pos, rot, lin, ang] in 3D.
 - `send_priority(to_peer: int) -> float` — Fast bodies near the receiving peer's player rank higher under the byte cap.
