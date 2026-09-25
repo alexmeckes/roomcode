@@ -74,10 +74,10 @@ func _ready() -> void:
 	super()
 	process_priority = -20   # place the proxy before game code reads it this frame
 	if body and plane != NetPlane.NONE:
-		# The depth is snapped to the wire's cm grid so a spawned node (whose spawn position arrived
-		# quantized) sits at the same depth on every peer.
+		# The depth never travels. Every peer starts from the same position (the scene's, or the SPAWN
+		# position, which the host uses too) and snaps it to the wire's cm grid, so they hold one depth.
 		var p := body.global_position
-		_depth = snappedf(NetPlane.depth(plane, p), 1.0 / NetSchema.POS_SCALE)
+		_depth = NetSchema.snap_cm(NetPlane.depth(plane, p))
 		body.global_position = p + NetPlane.normal(plane) * (_depth - NetPlane.depth(plane, p))
 		_base = body.global_basis.get_rotation_quaternion()
 		_base_inv = _base.inverse()

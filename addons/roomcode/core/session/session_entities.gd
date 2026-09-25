@@ -27,7 +27,9 @@ func find_player(peer: int) -> NetPlayer:
 func _level() -> Node:
 	return level_root if level_root else get_tree().current_scene
 
-## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity.
+## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity. Every peer,
+## the host included, places it at `position` as SPAWN carries it: on the cm grid (put_pos rounding),
+## and inside +-327.67 m unless roomcode/world_bound is wider (NetSchema.wide_positions).
 func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity:
 	if not is_host:
 		push_error("roomcode: only the host spawns")
@@ -35,6 +37,11 @@ func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArra
 	if spawnable_scenes.is_empty():
 		push_error("roomcode: spawn() but `spawnable_scenes` is empty; list your player/prop scenes there (the index is what goes on the wire)")
 		return null
+	# Start from exactly what clients decode, so whatever _ready derives from it (a plane-locked
+	# entity's snapped depth, say) comes out the same on every peer.
+	var q := NetPacketWriter.new()
+	q.put_pos(position, NetSchema.wide_positions())
+	position = NetPacketReader.new(q.bytes()).get_pos(NetSchema.wide_positions())
 	var id := registry.alloc_dynamic_id()
 	var e := _instantiate(scene_index, id, owner, position, args)
 	_dynamic[id] = {"scene": scene_index, "owner": owner, "pos": position, "args": args}

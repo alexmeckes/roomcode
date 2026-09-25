@@ -322,6 +322,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static is_entity_event(type: int) -> bool` — Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 - `static world_bound() -> float`
 - `static wide_positions() -> bool` — Do 2D positions and the SPAWN position need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres hold (327.67 m); every peer must agree, so it comes from the project setting.
+- `static snap_cm(v: float) -> float` — A coordinate on the wire's cm grid, rounded as NetPacketWriter.put_pos rounds it.
 - `static tick_rate() -> int`
 - `static tick_mode() -> String` — Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset, the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
 - `static tick_in_physics() -> bool` — Deprecated: tick_mode() is "after_physics".
@@ -413,7 +414,7 @@ only if every peer readies the same entities in the same order. Dynamic ids come
 - `register_entity(e: NetEntity) -> void`
 - `unregister_entity(e: NetEntity) -> void` — Called by NetEntity._exit_tree.
 - `find_player(peer: int) -> NetPlayer` — The player entity owned by a peer, if any.
-- `spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity` — Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity.
+- `spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity` — Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity. Every peer, the host included, places it at `position` as SPAWN carries it: on the cm grid (put_pos rounding), and inside +-327.67 m unless roomcode/world_bound is wider (NetSchema.wide_positions).
 - `despawn(id: int) -> void` — Host only. Frees a spawned entity's scene everywhere.
 
 ## NetSessionLevels

@@ -93,8 +93,9 @@ a u16 (0.0055°), velocity 2×int16 mm/s and angular velocity 1×int16: 12 bytes
 no angular velocity). The depth along the normal and the rotation the node had in `_ready` are the
 same on every peer and never travel, so such a node may only turn about the normal. The errors stay
 inside the 3D state's: at most 0.71 cm, 0.003°, 0.7 mm/s and 0.005 rad/s. The depth is snapped to
-the cm grid in `_ready`; a spawned node gets it from the `SPAWN` position, which is 3×int24 cm when
-`roomcode/world_bound` is over 327 m (3×int16 otherwise), so it is exact in a wide world too.
+the cm grid in `_ready`. A spawned node gets it from the `SPAWN` position (3×int24 cm when
+`roomcode/world_bound` is over 327 m, 3×int16 otherwise), and the host places the node at that
+decoded position too, so every peer holds the same depth, in a wide world as well.
 
 ## Prop states
 

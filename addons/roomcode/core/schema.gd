@@ -76,6 +76,10 @@ static func world_bound() -> float:
 static func wide_positions() -> bool:
 	return world_bound() > S16_MAX / POS_SCALE
 
+## A coordinate on the wire's cm grid, rounded as NetPacketWriter.put_pos rounds it.
+static func snap_cm(v: float) -> float:
+	return roundf(v * POS_SCALE) / POS_SCALE
+
 static func tick_rate() -> int:
 	return int(ProjectSettings.get_setting("roomcode/tick_rate", 30))
 

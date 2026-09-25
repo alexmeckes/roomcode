@@ -134,10 +134,10 @@ func _ready() -> void:
 		_normal = NetPlane.normal(plane)
 		_compact = compact
 		_wide = NetSchema.wide_positions()
-		# The depth is snapped to the wire's cm grid so a spawned body (whose spawn position arrived
-		# quantized) sits at the same depth on every peer.
+		# The depth never travels. Every peer starts from the same position (the scene's, or the SPAWN
+		# position, which the host uses too) and snaps it to the wire's cm grid, so they hold one depth.
 		var p := rb.global_position
-		_depth = snappedf(NetPlane.depth(plane, p), 1.0 / NetSchema.POS_SCALE)
+		_depth = NetSchema.snap_cm(NetPlane.depth(plane, p))
 		rb.global_position = p + _normal * (_depth - NetPlane.depth(plane, p))
 		_base = rb.global_basis.get_rotation_quaternion()
 		_base_inv = _base.inverse()
