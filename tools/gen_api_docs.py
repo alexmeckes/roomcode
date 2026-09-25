@@ -13,7 +13,7 @@ for f in files:
         if l.startswith("class_name "): cname = l.split()[1]; continue
         if l.startswith("extends "): extends = l.split()[1]; continue
         if l.startswith("## "):
-            if cname and not signals and not funcs and not exports and i < 40 and not pending and all(x.startswith("## ") or x.startswith("class_name") or x.startswith("extends") or x == "" for x in lines[:i]):
+            if cname and not signals and not funcs and not exports and i < 60 and not pending and all(x.startswith("## ") or x.startswith("class_name") or x.startswith("extends") or x == "" for x in lines[:i]):
                 cdoc.append(l[3:])
             else:
                 pending.append(l[3:])

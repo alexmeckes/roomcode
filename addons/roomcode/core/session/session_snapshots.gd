@@ -3,14 +3,24 @@ extends NetSessionEntities
 ## Layer 4 of NetSession: the per-tick snapshot exchange with the per-peer priority accumulator and
 ## the byte cap, and the render clocks (one NetRenderClock per peer whose snapshots arrive here).
 
+const STALL_TICKS := 2.0   ## a frame gap over this many ticks (and four typical frames) is a local stall: what it drains is not lateness
+
+var _render_clocks := {}   # sending peer -> NetRenderClock
+var _render_cache := {}    # sending peer -> [frame key, render tick]
+var _frame_us := -1        # Time.get_ticks_usec() at the end of this session's latest _process
+var _frame_s := 0.0        # typical seconds between those
+
 ## How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before
 ## host() or join()). "adaptive" (the default): everything drawn from one peer's snapshots draws that
 ## peer's NetRenderClock tick, whose delay follows the measured arrival jitter and never runs
 ## backwards. "fixed" (the opt-out): each proxy draws its buffer's arrival clock minus
-## roomcode/interpolation_delay_ticks.
-var interpolation: String = NetSchema.interpolation()
-var _render_clocks := {}   # sending peer -> NetRenderClock
-var _render_cache := {}    # sending peer -> [frame key, render tick]
+## roomcode/interpolation_delay_ticks. Any other value is an error and means "adaptive".
+var interpolation: String = NetSchema.interpolation():
+	set(v):
+		if v != NetRenderClock.ADAPTIVE and v != NetRenderClock.FIXED:
+			push_error("roomcode: interpolation must be \"adaptive\" or \"fixed\", not \"%s\" (using adaptive)" % v)
+			v = NetRenderClock.ADAPTIVE
+		interpolation = v
 
 ## The tick to draw what `from_peer`'s snapshots describe at, this frame (clients: the host, 1; the
 ## host: the client whose uploads are drawn). Adaptive: that peer's NetRenderClock. Fixed: its
@@ -45,6 +55,23 @@ func render_clock(from_peer: int = 1) -> NetRenderClock:
 
 func _now_in_ticks() -> float:
 	return float(Time.get_ticks_usec()) / 1000000.0 * float(time.tick_rate)
+
+func _process(delta: float) -> void:
+	super(delta)
+	var now_us := Time.get_ticks_usec()
+	if _frame_us >= 0:
+		var dt := float(now_us - _frame_us) / 1000000.0
+		# A stall moves the typical frame a little (clamped); a lasting change of frame rate, fully.
+		_frame_s = dt if _frame_s <= 0.0 else lerpf(_frame_s, minf(dt, 4.0 * _frame_s), 0.05)
+	_frame_us = now_us
+
+# Packets drained now follow a local stall (a load, a shader compile, a hidden tab): the gap since this
+# session's latest _process is over STALL_TICKS and four typical frames, so when they arrived is unknown.
+func _after_stall() -> bool:
+	if _frame_us < 0 or _frame_s <= 0.0:
+		return false
+	var gap := float(Time.get_ticks_usec() - _frame_us) / 1000000.0
+	return gap > maxf(STALL_TICKS / float(time.tick_rate), 4.0 * _frame_s)
 
 func _render_clock_for(peer: int) -> NetRenderClock:
 	var c: NetRenderClock = _render_clocks.get(peer)
@@ -127,7 +154,7 @@ func _send_snapshot_to(peer: int, tick: int, candidates: Array, cap: int) -> voi
 func _on_snapshot(from: int, r: NetPacketReader) -> void:
 	var tick := r.get_u32()
 	if is_host or from == 1:
-		_render_clock_for(from).note(tick, _now_in_ticks())
+		_render_clock_for(from).note(tick, _now_in_ticks(), _after_stall())
 	var count := r.get_u16()
 	for i in count:
 		if r.remaining() < 4:

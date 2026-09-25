@@ -434,11 +434,14 @@ Host: switch every peer to levels[index]. Peers load, report ready, then level_r
 
 Layer 4 of NetSession: the per-tick snapshot exchange with the per-peer priority accumulator and
 the byte cap, and the render clocks (one NetRenderClock per peer whose snapshots arrive here).
-How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before
-host() or join()). "adaptive" (the default): everything drawn from one peer's snapshots draws that
-peer's NetRenderClock tick, whose delay follows the measured arrival jitter and never runs
-backwards. "fixed" (the opt-out): each proxy draws its buffer's arrival clock minus
-roomcode/interpolation_delay_ticks.
+
+**Properties**
+
+- `interpolation` : `String` = `NetSchema.interpolation()` — How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before host() or join()). "adaptive" (the default): everything drawn from one peer's snapshots draws that peer's NetRenderClock tick, whose delay follows the measured arrival jitter and never runs backwards. "fixed" (the opt-out): each proxy draws its buffer's arrival clock minus roomcode/interpolation_delay_ticks. Any other value is an error and means "adaptive".
+
+**Constants**
+
+- `STALL_TICKS` = `2.0` — a frame gap over this many ticks (and four typical frames) is a local stall: what it drains is not lateness
 
 **Methods**
 
@@ -808,25 +811,28 @@ is unit-tested with made-up arrivals (test/unit/test_render_clock.gd).
 Adaptive (roomcode/interpolation = "adaptive", the default): render tick = now + anchor - delay.
 `anchor` follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S:
 the path with the least delay and no jitter), and `delay` is how far behind that the render runs:
-`need` + MARGIN + `bias`, never below FLOOR. `need` is the smaller of two covers. One is 1 tick
-(the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against the
-fastest path, so the next snapshot is almost always in. The other, `staleness`, is how old the
-newest snapshot got (against the fastest path) for all but STALE_SHARE of the time: a frame only
-underruns when nothing at or past its tick has arrived, and when jitter spans several ticks the
-packets overtake each other, so a later one is usually in before a late one. The second is the
-smaller on such links (tick 60 with +-30 ms: about 0.4 ticks less), the first on links that keep
-their order. So the delay follows the jitter the link has: at the floor on a quiet one, growing on
-a jittery one until underruns stay rare. Underrun
-feedback: when more than half of UNDER_TARGET of the frames in FEEDBACK_S were drawn past the
-newest snapshot (while the stream was flowing: frames past a snapshot that turns out to be the
-last before a pause are not underruns), `bias` rises by BIAS_STEP; it decays by BIAS_DECAY per
-quiet check only after a hold that doubles every time underruns come back after a decay, so the
-delay settles instead of cycling. The anchor and the delay move at bounded rates (the render's
-speed changes by a few percent at most) and the render tick never runs backwards. One exception
-to the slow anchor: when even the fastest of the last SHIFT_S of arrivals is later than the
-lateness explains, the sender's timeline has moved (a hitch it could not tick through): the anchor
-follows at once and the older arrivals are forgotten, so the render holds for the lost ticks once
-instead of extrapolating while the old fastest path ages out.
+`need` + MARGIN + `bias`, never below FLOOR. `need` is the smaller of two covers: 1 tick (the gap
+to the next snapshot) + the PCT percentile of how late snapshots arrive against the anchor, or
+`staleness`, how old the newest snapshot got for all but STALE_SHARE of the time (a frame only
+underruns when nothing at or past its tick has arrived; when jitter spans several ticks, packets
+overtake each other and this one is the smaller: tick 60 with +-30 ms, about 0.4 ticks). So the
+delay follows the jitter the link has: at the floor on a quiet one, growing on a jittery one.
+Underrun feedback: when more than half of UNDER_TARGET of the frames in FEEDBACK_S were drawn past
+the newest snapshot (while the stream flowed; a pause is not an underrun), `bias` rises by
+BIAS_STEP, and decays by BIAS_DECAY per quiet check after a hold. The hold doubles only when a
+decay brought the underruns back (they would not have crossed the line at the bias before it), and
+halves after a whole hold with no raise, so the delay settles instead of cycling, and a deep spike
+every minute does not ratchet it up. The anchor and the delay move at bounded rates and the render
+tick never runs backwards.
+Hitches: arrivals drained after a local stall (a load, a hidden tab; NetSession passes `stalled`)
+only move the newest tick, and after a gap in arrivals (the sender or the network stalled) a burst
+that comes at once counts as one late arrival, so one hitch does not raise the delay for the
+WINDOW_S it stays in view. When even the fastest of the last SHIFT_S of arrivals (or of the
+GAP_CONFIRM after a gap) is later than the lateness explains, the sender's timeline has moved (a
+hitch it could not tick through): the anchor follows at once and older arrivals are forgotten, so
+the render holds for the lost ticks instead of extrapolating. When most of the last SHIFT_S come
+ahead of the anchor (a sender's clock snapped forward, a queue drained), the older ones are
+forgotten too and the anchor catches up at ANCHOR_CATCHUP (the render runs fast for a moment).
 Fixed (roomcode/interpolation = "fixed", the opt-out): render tick = the stream's arrival clock (the
 newest tick advanced by the time since it arrived, smoothed as NetSnapshotBuffer does) -
 fixed_delay; NetProp, NetPlayer and NetTransform use their own buffers' arrival clocks then, which
@@ -842,8 +848,8 @@ drawn world stepping back about 7 times a second (PERF.md, "Latency").
 - `fixed_delay` = `3.0` — Fixed mode's delay (ticks), and where the adaptive delay starts (roomcode/interpolation_delay_ticks).
 - `delay` = `3.0` — The current delay (ticks): adaptive, behind the fastest arrivals; fixed, fixed_delay.
 - `bias` = `0.0` — Underrun feedback on top of the jitter estimate (ticks).
-- `lateness` = `0.0` — The measured PCT lateness against the fastest arrivals (ticks).
-- `staleness` = `INF` — How old the newest snapshot was, against the fastest arrivals, for all but STALE_SHARE of the time (ticks); INF until a second of the stream is in.
+- `lateness` = `0.0` — The measured PCT lateness against the anchor (the fastest arrivals once it has caught up; ticks).
+- `staleness` = `INF` — How old the newest snapshot was, against the anchor, for all but STALE_SHARE of the time (ticks); INF until a second of the stream is in.
 - `need` = `0.0` — The cover the delay is built on: min(1 + lateness, staleness) (ticks).
 - `frames` = `0` — Frames counted since the start (render_tick calls while the stream was flowing).
 - `underruns` = `0` — Of those, frames drawn past the newest snapshot (extrapolating or holding): underruns.
@@ -863,7 +869,7 @@ drawn world stepping back about 7 times a second (PERF.md, "Latency").
 - `BIAS_STEP` = `0.25` — ticks added when a check sees over half of UNDER_TARGET
 - `BIAS_DECAY` = `0.05` — ticks taken off when a check sees under a tenth of it (after the hold)
 - `BIAS_MAX` = `3.0` — ticks: the most the feedback adds
-- `HOLD_S` = `10.0` — seconds without decay after a raise; doubles when underruns return after a decay
+- `HOLD_S` = `10.0` — seconds without decay after a raise; doubles when a decay brings underruns back
 - `HOLD_MAX_S` = `160.0` — seconds: the longest hold
 - `RISE` = `0.05` — ticks per tick the delay may grow
 - `FALL` = `0.01` — ticks per tick it may shrink
@@ -871,17 +877,22 @@ drawn world stepping back about 7 times a second (PERF.md, "Latency").
 - `SHIFT_S` = `0.5` — the latest arrivals that show a moved timeline when all come late
 - `SHIFT_MARGIN` = `0.5` — ticks past the lateness percentile that count as late
 - `LIVE_TICKS` = `6` — a next snapshot more ticks on than this ends a pause, not a late stretch
+- `GAP` = `2.0` — ticks with no arrival, past the lateness percentile, that make a gap
+- `BURST` = `0.1` — ticks: arrivals this soon after a gap's first one are the same burst
+- `GAP_CONFIRM` = `3` — arrivals after a gap that show a moved timeline when all come late
+- `ANCHOR_CATCHUP` = `0.25` — ticks per tick the anchor moves after the timeline moved earlier
 
 **Methods**
 
-- `note(tick: int, now: float) -> void` — A snapshot of `tick` arrived at local time `now` (ticks). Only its first arrival counts.
+- `note(tick: int, now: float, stalled: bool = false) -> void` — A snapshot of `tick` arrived at local time `now` (ticks). Only its first arrival counts. `stalled`: it was drained after a local stall (NetSession: a frame gap), so when it really arrived is unknown; it moves the newest tick but not the lateness statistics.
 - `ready() -> bool` — Has any snapshot arrived yet?
 - `newest_tick() -> int` — The newest tick received, or -1.
 - `stream_tick(now: float) -> float` — The sender's tick now by the arrival clock (fixed mode's reference), or -1.
 - `underrun_rate() -> float` — Share of counted frames drawn past the newest snapshot since the start.
 - `render_tick(now: float) -> float` — The render tick at local time `now` (ticks), or -1 before the first arrival. Call once per drawn frame (NetSession caches it per frame): every call counts a frame for the underrun feedback.
 - `static moved(offs: PackedFloat64Array, window: int, margin: float) -> bool` — Pure: has the timeline moved? Even the fastest of the last `window` offsets is later than the older ones' fastest by more than their PCT lateness plus `margin` (ticks): every recent snapshot came later than the jitter the link had explains.
-- `static late_percentile(offs: PackedFloat64Array, fast: float, pct: float) -> float` — Pure: the `pct` percentile of how late the arrivals in `offs` came against the fastest (`fast`, the largest offset), in ticks.
+- `static moved_earlier(offs: PackedFloat64Array, window: int, anchor: float, margin: float) -> bool` — Pure: has the timeline moved earlier? Most of the last `window` offsets (their median) are ahead of `anchor` (the fastest path the render runs on) by more than `margin` (ticks): snapshots now come sooner than the fastest did.
+- `static late_percentile(offs: PackedFloat64Array, fast: float, pct: float) -> float` — Pure: the `pct` percentile of how late the arrivals in `offs` came against `fast` (the fastest path: the largest offset, or the anchor the render runs on), in ticks.
 - `static stale_quantile(from: PackedFloat64Array, to: PackedFloat64Array, fast: float, share: float) -> float` — Pure: the least age D (ticks behind `fast`) the newest snapshot passed for at most `share` of the time. Entry i is one stretch with the same newest tick: its offset (tick - time) when it arrived, `from[i]`, and when the next newer one arrived, `to[i]`; its age rose from fast - from[i] to fast - to[i] meanwhile. A render `delay` behind `fast` is past the newest snapshot exactly while that age is over the delay. INF when there are no stretches.
 
 ## NetTransform

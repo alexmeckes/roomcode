@@ -9,11 +9,13 @@ const FRAME := 60.0 / 144.0   # ticks per drawn frame
 var _sims := {}   # clock instance id -> the stream in flight
 
 ## Runs `c` from `t0` to `t1` (ticks). `late(k)` gives tick k's delay beyond `latency` (ticks), or a
-## negative number for a lost packet; `sent(k)` is when tick k leaves (default k). Returns stats over
-## [measure_from, t1]: frames, underruns (render past the newest arrived), backwards steps, the
-## largest per-frame advance, the mean age (now - render tick) and the delay at the end.
+## negative number for a lost packet; `sent(k)` is when tick k leaves (default k). `hitch` [from, to]
+## (ticks): the receiver draws no frames then, and notes what arrived at the first frame after, with
+## stalled = `flag_stall` (NetSession's frame-gap check). Returns stats over [measure_from, t1]:
+## frames, underruns (render past the newest arrived), backwards steps, the largest per-frame advance,
+## the mean age (now - render tick) and the delay at the end.
 ## Consecutive calls on one clock continue the same stream (packets in flight stay in flight).
-func _run(c: NetRenderClock, t0: float, t1: float, latency: float, late: Callable, measure_from: float = -1.0, sent: Callable = Callable()) -> Dictionary:
+func _run(c: NetRenderClock, t0: float, t1: float, latency: float, late: Callable, measure_from: float = -1.0, sent: Callable = Callable(), hitch: Array = [], flag_stall: bool = true) -> Dictionary:
 	var id := c.get_instance_id()
 	if not _sims.has(id):
 		_sims[id] = {"k": int(ceilf(t0)), "arrivals": [], "newest": -1, "last_rt": -INF}
@@ -25,7 +27,12 @@ func _run(c: NetRenderClock, t0: float, t1: float, latency: float, late: Callabl
 	var newest: int = sim["newest"]
 	var last_rt: float = sim["last_rt"]
 	var now := t0
+	var after_hitch := false
 	while now < t1:
+		if hitch.size() == 2 and now >= float(hitch[0]) and now < float(hitch[1]):
+			after_hitch = true
+			now += FRAME
+			continue
 		# Queue what is sent up to now plus the longest delay we use.
 		while float(k) <= now + 1.0:
 			var d: float = late.call(k)
@@ -36,8 +43,9 @@ func _run(c: NetRenderClock, t0: float, t1: float, latency: float, late: Callabl
 		arrivals.sort_custom(func(a, b): return a[0] < b[0])
 		while not arrivals.is_empty() and float(arrivals[0][0]) <= now:
 			var a: Array = arrivals.pop_front()
-			c.note(int(a[1]), now)
+			c.note(int(a[1]), now, after_hitch and flag_stall)
 			newest = maxi(newest, int(a[1]))
+		after_hitch = false
 		var rt := c.render_tick(now)
 		if rt >= 0.0 and now >= measure_from:
 			st["frames"] += 1
@@ -173,8 +181,113 @@ func test_bias_holds_then_decays() -> void:
 	_run(c, 40.0 * RATE, 43.0 * RATE, 2.4, again)
 	var raised2 := c.bias
 	assert_true(raised2 > raised - 0.05, "raised again (%.2f)" % raised2)
+	# But the decay did not bring it back (the hole is deeper than the bias it took off, so it would
+	# have come at the old bias too): the hold stays HOLD_S instead of doubling.
+	assert_almost(c._hold, NetRenderClock.HOLD_S, 0.001, "no longer hold for underruns the decay did not cause")
 	_run(c, 43.0 * RATE, 43.0 * RATE + NetRenderClock.HOLD_S * RATE * 1.6, 2.4, quiet)
-	assert_almost(c.bias, raised2, 0.001, "held for twice as long the second time")
+	assert_true(c.bias < raised2, "decays after one hold (%.2f -> %.2f)" % [raised2, c.bias])
+	done()
+
+## The hold doubles when a decay brought the underruns back (without the frames the decayed bias
+## covered, the check would have passed), not when they are deeper than that; and a whole hold with
+## no raise halves it again.
+func test_hold_doubles_only_for_underruns_the_decay_caused() -> void:
+	var c := NetRenderClock.new(RATE, 3.0)
+	var check := func(under: int, deep: int, now: float) -> void:
+		c._fb_start = now - NetRenderClock.FEEDBACK_S * RATE
+		c._fb_frames = 300
+		c._fb_under = under
+		c._fb_deep = deep
+		c._feedback(now)
+	c._decayed = true
+	c._decayed_by = 0.25
+	check.call(6, 1, 1000.0)
+	assert_almost(c._hold, 2.0 * NetRenderClock.HOLD_S, 0.001, "shallow underruns after a decay: the hold doubles")
+	c._decayed = true
+	c._decayed_by = 0.25
+	check.call(6, 6, 1100.0)
+	assert_almost(c._hold, 2.0 * NetRenderClock.HOLD_S, 0.001, "deeper than the decay: raised, the hold stays")
+	var quiet_at: float = c._hold_until + c._hold * RATE
+	check.call(0, 0, quiet_at + 1.0)
+	assert_almost(c._hold, NetRenderClock.HOLD_S, 0.001, "a whole hold with no raise halves it")
+	done()
+
+## A long hole every minute (400 ms of packets held back, as a Wi-Fi scan does) that no bias up to
+## BIAS_MAX could cover: each one may raise the bias a step, but the hold does not ratchet, so the
+## bias decays in between instead of climbing over the minutes.
+func test_periodic_deep_spike_does_not_ratchet() -> void:
+	var c := NetRenderClock.new(RATE, 3.0)
+	var hole := int(0.4 * RATE)
+	var spikes := func(k: int) -> float:
+		var p := k % (60 * RATE)
+		return float(hole - p) if p < hole else 0.0
+	_run(c, 0.0, 600.0 * RATE, 2.4, spikes)
+	assert_true(c.bias <= 0.5, "bias stays low after 10 minutes of spikes (%.2f)" % c.bias)
+	assert_almost(c._hold, NetRenderClock.HOLD_S, 0.001, "the hold did not grow")
+	done()
+
+## The receiver stalls 0.3 s (a load, a shader compile): what arrived meanwhile is noted at once.
+## With NetSession's stalled flag those arrivals do not count as late; without it (a stall too short
+## for the check), the burst after the gap counts as one late arrival. Either way the delay holds.
+func test_local_stall_does_not_raise_the_delay() -> void:
+	for flag: bool in [true, false]:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		var c := NetRenderClock.new(RATE, 3.0)
+		_run(c, 0.0, 20.0 * RATE, 2.4, _uniform(rng, 0.3))
+		var before := c.delay
+		var st := _run(c, 20.0 * RATE, 30.0 * RATE, 2.4, _uniform(rng, 0.3), 20.0 * RATE, Callable(), [20.0 * RATE, 20.3 * RATE], flag)
+		assert_true(absf(c.delay - before) < 0.5, "delay %.2f -> %.2f after the stall (flagged %s)" % [before, c.delay, flag])
+		assert_true(st["age"] < 2.4 + before + 1.0, "drawn age stays near the settled one (%.2f ticks)" % st["age"])
+		assert_eq(st["back"], 0, "never backwards")
+	done()
+
+## The sender hitches 0.3 s, sends 4 catch-up ticks at once and loses the rest (its timeline moves
+## later): the burst counts once, and the few on-time arrivals after the gap re-anchor the clock
+## within a few ticks, instead of the render running past the newest for SHIFT_S.
+func test_sender_hitch_reanchors_after_the_gap() -> void:
+	var c := NetRenderClock.new(RATE, 3.0)
+	var h0 := 20 * RATE
+	var hn := int(0.3 * RATE)
+	# Tick k (k >= h0) leaves at h0 + hn for the 4 caught up, then lost ticks shift the rest later.
+	var sent := func(k: int) -> float:
+		if k < h0:
+			return float(k)
+		if k < h0 + 4:
+			return float(h0 + hn)
+		return float(k + hn - 4)
+	_run(c, 0.0, 20.0 * RATE, 2.4, func(_k: int) -> float: return 0.0)
+	var before := c.delay
+	var st := _run(c, 20.0 * RATE, 30.0 * RATE, 2.4, func(_k: int) -> float: return 0.0, 20.0 * RATE, sent)
+	assert_eq(st["back"], 0, "never backwards")
+	# The hole (0.3 s) and the hold for the ticks it lost (as long again): the render cannot step back.
+	assert_true(st["under"] < 0.6 * RATE / FRAME, "under 0.6 s of underruns, not SHIFT_S more (%d frames)" % st["under"])
+	assert_true(absf(c.delay - before) < 0.5, "the delay holds (%.2f -> %.2f)" % [before, c.delay])
+	done()
+
+## The timeline moves earlier: the sender's numbering jumps 10 ticks ahead (a client's clock snapping
+## forward, as the host sees it), or the latency drops by 6 ticks (a queue draining). The older
+## arrivals would all count as late against the new fastest path; they are forgotten and the anchor
+## catches up, so within 2 s the drawn age is back within a tick of the settled one, never backwards.
+func test_earlier_timeline_catches_up() -> void:
+	var c := NetRenderClock.new(RATE, 3.0)
+	var j0 := 20 * RATE
+	# In local time the jump is: ticks before j0 numbered 10 lower (they come 10 later than their
+	# number), j0 .. j0 + 9 never sent, then on time. The sender's numbering was now - 10 before.
+	var jump := func(k: int) -> float: return 10.0 if k < j0 else (-1.0 if k < j0 + 10 else 0.0)
+	var settled := _run(c, 0.0, 20.0 * RATE, 2.4, jump, 15.0 * RATE)
+	var st := _run(c, 20.0 * RATE, 26.0 * RATE, 2.4, jump, 22.0 * RATE)
+	assert_almost(st["age"] + 10.0, settled["age"], 1.0, "numbering +10: drawn age back within a tick in 2 s (%.2f vs %.2f)" % [st["age"] + 10.0, settled["age"]])
+	assert_eq(st["back"], 0, "never backwards")
+	assert_true(c.delay < settled["delays"][-1] + 0.5, "the delay did not climb (%.2f)" % c.delay)
+
+	var d := NetRenderClock.new(RATE, 3.0)
+	var drop := func(k: int) -> float: return 6.0 if k >= 10 * RATE and k < 20 * RATE else 0.0
+	settled = _run(d, 0.0, 10.0 * RATE, 2.4, drop, 5.0 * RATE)
+	_run(d, 10.0 * RATE, 20.0 * RATE, 2.4, drop)
+	st = _run(d, 20.0 * RATE, 26.0 * RATE, 2.4, drop, 22.0 * RATE)
+	assert_almost(st["age"], settled["age"], 1.0, "latency back down: drawn age back within a tick in 2 s (%.2f vs %.2f)" % [st["age"], settled["age"]])
+	assert_eq(st["back"], 0, "never backwards")
 	done()
 
 ## A pause (nothing moves on the host, no snapshots) is not an underrun and raises nothing.
@@ -250,6 +363,19 @@ func test_default_is_adaptive_and_fixed_opts_out() -> void:
 	e.free(); a.free(); f.free()
 	done()
 
+## Set in code, the session takes "adaptive" or "fixed"; anything else is an error and means adaptive,
+## as for the project setting (the harness's --interpolation goes through here).
+func test_interpolation_value_is_validated() -> void:
+	var s := NetSession.new()
+	s.interpolation = NetRenderClock.FIXED
+	assert_eq(s.interpolation, NetRenderClock.FIXED, "\"fixed\" is kept")
+	s.interpolation = "Fixed"
+	assert_eq(s.interpolation, NetRenderClock.ADAPTIVE, "a typo falls back to adaptive, as the project setting does")
+	s.set("interpolation", "fixed")
+	assert_eq(s.interpolation, NetRenderClock.FIXED, "set() goes through the same check")
+	s.free()
+	done()
+
 ## The pure helpers.
 func test_percentile_and_moved() -> void:
 	var offs := PackedFloat64Array()
@@ -260,6 +386,15 @@ func test_percentile_and_moved() -> void:
 	for k in 30:
 		offs.append(-12.0)
 	assert_true(NetRenderClock.moved(offs, 30, 0.5), "30 arrivals 10 ticks late: moved")
+	assert_true(not NetRenderClock.moved_earlier(offs, 30, -2.0, 0.5), "later is not earlier")
+	var early := PackedFloat64Array()
+	for k in 100:
+		early.append(-2.0 - float(k % 10) * 0.1)
+	assert_true(not NetRenderClock.moved_earlier(early, 30, -2.0, 0.5), "a steady stream has not moved earlier")
+	for k in 30:
+		early.append(8.0 - float(k % 10) * 0.1 - (20.0 if k % 3 == 0 else 0.0))   # a third still on the old path
+	assert_true(NetRenderClock.moved_earlier(early, 30, -2.0, 0.5), "most of 30 arrivals 10 ticks ahead of the anchor: moved earlier")
+	assert_true(not NetRenderClock.moved_earlier(early, 30, 8.0, 0.5), "not once the anchor has caught up")
 	done()
 
 ## stale_quantile: the time share each stretch of one newest tick spends older than the delay.
