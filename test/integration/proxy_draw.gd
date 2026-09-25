@@ -12,7 +12,7 @@ extends SceneTree
 ## interpolation.
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/proxy_draw.gd
 
-const PORT := 47415
+var port := NetTest.port(415)   # the PORT environment variable (default 47000) + 415
 const SPEED := 3.0
 
 class Probe extends Node:
@@ -128,9 +128,9 @@ func _physics_process(delta: float) -> bool:
 func _process(delta: float) -> bool:
 	if not started:
 		started = true
-		if host.host(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) != OK:
+		if host.host(NetENetTransport.new(), {"port": port, "lag_sim": false}) != OK:
 			return _done(["host failed"])
-		client.join(NetENetTransport.new(), {"port": PORT, "latency_ms": 30.0})
+		client.join(NetENetTransport.new(), {"port": port, "latency_ms": 30.0})
 		((host_nodes["prop"] as NetProp).body as RigidBody3D).linear_velocity = Vector3(SPEED, 0, 0)
 	t += delta
 	(host_nodes["transform"] as NetTransform).body.global_position = Vector3(SPEED * t, 0, 0)

@@ -4,7 +4,7 @@ extends NetTest
 ## no reference cycle, dropping packets for peers that are gone, and one frame of rounding per
 ## direction (not two).
 
-const PORT := 47311
+var enet_port := NetTest.port(311)   # the PORT environment variable (default 47000) + 311
 const ErrorCapture := preload("res://test/error_capture.gd")
 
 func _pump(peers: Array, ms: int) -> void:
@@ -17,10 +17,10 @@ func _pump(peers: Array, ms: int) -> void:
 func _connect_pair(latency: float, loss: float, host_opts: Dictionary = {"lag_sim": false}) -> Array:
 	var srv := NetENetTransport.new()
 	var ho := host_opts.duplicate()
-	ho["port"] = PORT
+	ho["port"] = enet_port
 	assert_eq(srv.host(ho), OK, "host")
 	var cli := NetENetTransport.new()
-	assert_eq(cli.join({"port": PORT, "latency_ms": latency, "loss": loss}), OK, "join")
+	assert_eq(cli.join({"port": enet_port, "latency_ms": latency, "loss": loss}), OK, "join")
 	var t0 := Time.get_ticks_msec()
 	while cli.peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED and Time.get_ticks_msec() - t0 < 4000:
 		_pump([srv.peer, cli.peer], 5)
@@ -177,11 +177,11 @@ func test_drops_packets_for_gone_peers() -> void:
 	srv.leave()
 	# 2. Host wrapper at zero (pass-through), two clients close in the same step.
 	srv = NetENetTransport.new()
-	assert_eq(srv.host({"port": PORT}), OK, "host again")
+	assert_eq(srv.host({"port": enet_port}), OK, "host again")
 	var a := NetENetTransport.new()
 	var b := NetENetTransport.new()
-	assert_eq(a.join({"port": PORT, "lag_sim": false}), OK, "join a")
-	assert_eq(b.join({"port": PORT, "lag_sim": false}), OK, "join b")
+	assert_eq(a.join({"port": enet_port, "lag_sim": false}), OK, "join a")
+	assert_eq(b.join({"port": enet_port, "lag_sim": false}), OK, "join b")
 	var ids: Array[int] = []
 	srv.peer.peer_connected.connect(func(id: int): ids.append(id))
 	var sent := [0]

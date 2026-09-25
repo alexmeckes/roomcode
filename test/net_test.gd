@@ -6,6 +6,13 @@ var failures: Array[String] = []
 var checks := 0
 var completed := false
 
+## ENet port for a test that opens sockets: the PORT environment variable (the base port the
+## scenarios use, default 47000) plus `offset`, so `PORT=48000 test/run_all.sh` keeps every socket of
+## the run clear of another run on the same machine.
+static func port(offset: int) -> int:
+	var base := OS.get_environment("PORT")
+	return (int(base) if base.is_valid_int() else 47000) + offset
+
 ## Call as the last statement of every test. A test that aborts on a script error never reaches it.
 func done() -> void:
 	completed = true

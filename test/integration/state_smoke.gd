@@ -3,7 +3,7 @@ extends SceneTree
 ## property), named events both ways, lobby ready flags and the peer list, kick, and a rejoin that
 ## the host recognises by identity. Exit 0 on success.
 
-const PORT := 47412
+var port := NetTest.port(412)   # the PORT environment variable (default 47000) + 412
 var host: NetSession
 var client: NetSession
 var host_state: NetState
@@ -49,8 +49,8 @@ func _initialize() -> void:
 var _started := false
 func _start() -> void:
 	_started = true
-	assert(host.host(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) == OK)
-	assert(client.join(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) == OK)
+	assert(host.host(NetENetTransport.new(), {"port": port, "lag_sim": false}) == OK)
+	assert(client.join(NetENetTransport.new(), {"port": port, "lag_sim": false}) == OK)
 
 func _fail(msg: String) -> void:
 	print("FAIL: " + msg)
@@ -110,7 +110,7 @@ func _process(delta: float) -> bool:
 		6:
 			if client_ended == "testing" and host.peers.size() == 1:
 				# Rejoin with the same identity: the host must recognise it.
-				assert(client.join(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) == OK)
+				assert(client.join(NetENetTransport.new(), {"port": port, "lag_sim": false}) == OK)
 				_next()
 			elif step_t > 4.0: return _fail_ret("kick: client_ended=%s host peers=%d" % [client_ended, host.peers.size()])
 		7:

@@ -8,7 +8,7 @@ extends SceneTree
 ## physics frames, the clocks agree, and the client follows the host's NetTransform.
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/tick_physics.gd
 
-const PORT := 47414
+var port := NetTest.port(414)   # the PORT environment variable (default 47000) + 414
 
 var host_t: NetTime
 var cli_t: NetTime
@@ -97,8 +97,8 @@ func _build(n: String) -> Array:
 
 func _process(delta: float) -> bool:
 	if t == 0.0:
-		_expect(host.host(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) == OK, "host")
-		_expect(client.join(NetENetTransport.new(), {"port": PORT, "latency_ms": 60.0}) == OK, "join")
+		_expect(host.host(NetENetTransport.new(), {"port": port, "lag_sim": false}) == OK, "host")
+		_expect(client.join(NetENetTransport.new(), {"port": port, "latency_ms": 60.0}) == OK, "join")
 	t += delta
 	host_mover.global_position = Vector3(t, 0.0, 0.0)   # 1 m/s
 	if t >= 3.0 and t < 5.0 and client.active and client.local_id > 0:

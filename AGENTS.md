@@ -39,7 +39,7 @@ godot --headless --path . --editor --quit      # once after adding/renaming clas
 godot --headless --path . -s test/run_tests.gd # unit
 test/run_all.sh                                # everything, with a table (about 6 minutes)
 test/integration/scenario_grab_throw.sh        # one scenario; LAG/LOSS/JITTER env vars
-PORT=47100 test/run_all.sh                     # ENet scenarios listen on PORT + a fixed offset (default 47000)
+PORT=47100 test/run_all.sh                     # every ENet socket (scenarios, in-process and unit tests) is PORT + a fixed offset (default 47000)
 cd infra/signaling && node test/signaling.test.mjs && npx wrangler deploy
 godot --headless --path . --export-release Web build/web/index.html && node tools/serve_web.mjs   # browser build (docs/web-demo.md)
 ```
