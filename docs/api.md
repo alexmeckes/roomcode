@@ -250,7 +250,7 @@ Little-endian binary reader matching NetPacketWriter.
 - `get_string() -> String` — UTF-8 string with a u16 length prefix.
 - `get_bytes() -> PackedByteArray` — Byte array with a u16 length prefix.
 - `get_bytes_raw(n: int) -> PackedByteArray` — Raw bytes with no length prefix.
-- `get_pos() -> Vector3` — Position quantized to cm (6 bytes).
+- `get_pos(wide: bool = false) -> Vector3` — Position quantized to cm (put_pos): 6 bytes, or 9 with `wide`.
 - `get_quat() -> Quaternion` — Smallest-three quaternion (7 bytes).
 - `get_vel() -> Vector3` — Velocity in mm/s (6 bytes).
 - `get_angvel() -> Vector3` — Angular velocity (6 bytes).
@@ -281,7 +281,7 @@ Little-endian binary writer with the roomcode quantized types.
 - `put_string(s: String) -> void`
 - `put_bytes(b: PackedByteArray) -> void`
 - `put_bytes_raw(b: PackedByteArray) -> void` — Appends raw bytes with no length prefix.
-- `put_pos(p: Vector3) -> void` — 6 bytes. Centimetre precision inside +-327 m.
+- `put_pos(p: Vector3, wide: bool = false) -> void` — 6 bytes. Centimetre precision inside +-327 m, or 9 bytes with `wide` (int24, +-83 km; the SPAWN position when NetSchema.wide_positions()).
 - `put_quat(q: Quaternion) -> void` — 7 bytes. Smallest-three: index of the largest component, then the other three scaled so the largest is positive.
 - `put_vel(v: Vector3) -> void` — 6 bytes. mm/s precision, clamped to +-32.7 m/s.
 - `put_angvel(v: Vector3) -> void` — 6 bytes. 0.01 rad/s precision.
@@ -321,7 +321,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 
 - `static is_entity_event(type: int) -> bool` — Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 - `static world_bound() -> float`
-- `static wide_positions() -> bool` — Do 2D positions need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres hold (327.67 m); every peer must agree, so it comes from the project setting.
+- `static wide_positions() -> bool` — Do 2D positions and the SPAWN position need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres hold (327.67 m); every peer must agree, so it comes from the project setting.
 - `static tick_rate() -> int`
 - `static tick_mode() -> String` — Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset, the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
 - `static tick_in_physics() -> bool` — Deprecated: tick_mode() is "after_physics".
@@ -908,8 +908,9 @@ every rendered frame with its physics interpolation off (see NetEntity.is_drawn_
 the snapshot byte cap deferred for a peer keeps coming until that peer has one
 (NetEntity.snapshot_deferred), so a node that stops right after is not left short of where it stopped.
 Entry: [pos 6][quat 7][vel 6], 19 bytes; with `plane` [pos 4][angle 2][vel 4], 10 bytes: the node
-stays at the depth along the plane's normal and turns only about the normal from the rotation it
-had in _ready (see NetPlane), on every peer.
+stays at the depth along the plane's normal (snapped to the cm grid in _ready; a spawned node's
+comes from the SPAWN position, int24 cm per axis in a wide world) and turns only about the normal
+from the rotation it had in _ready (see NetPlane), on every peer.
 
 **Exported properties**
 

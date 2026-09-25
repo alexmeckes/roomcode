@@ -6,8 +6,9 @@ extends NetEntity
 ## the snapshot byte cap deferred for a peer keeps coming until that peer has one
 ## (NetEntity.snapshot_deferred), so a node that stops right after is not left short of where it stopped.
 ## Entry: [pos 6][quat 7][vel 6], 19 bytes; with `plane` [pos 4][angle 2][vel 4], 10 bytes: the node
-## stays at the depth along the plane's normal and turns only about the normal from the rotation it
-## had in _ready (see NetPlane), on every peer.
+## stays at the depth along the plane's normal (snapped to the cm grid in _ready; a spawned node's
+## comes from the SPAWN position, int24 cm per axis in a wide world) and turns only about the normal
+## from the rotation it had in _ready (see NetPlane), on every peer.
 
 @export var send_when_still := false
 @export var interpolation_delay_ticks := -1   ## -1 = the session's render tick (roomcode/interpolation); >= 0 pins this fixed delay
@@ -73,7 +74,11 @@ func _ready() -> void:
 	super()
 	process_priority = -20   # place the proxy before game code reads it this frame
 	if body and plane != NetPlane.NONE:
-		_depth = NetPlane.depth(plane, body.global_position)
+		# The depth is snapped to the wire's cm grid so a spawned node (whose spawn position arrived
+		# quantized) sits at the same depth on every peer.
+		var p := body.global_position
+		_depth = snappedf(NetPlane.depth(plane, p), 1.0 / NetSchema.POS_SCALE)
+		body.global_position = p + NetPlane.normal(plane) * (_depth - NetPlane.depth(plane, p))
 		_base = body.global_basis.get_rotation_quaternion()
 		_base_inv = _base.inverse()
 		_wide = NetSchema.wide_positions()
