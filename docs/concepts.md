@@ -95,7 +95,9 @@ same on every peer and never travel, so such a node may only turn about the norm
 inside the 3D state's: at most 0.71 cm, 0.003°, 0.7 mm/s and 0.005 rad/s. The depth is snapped to
 the cm grid in `_ready`. A spawned node gets it from the `SPAWN` position (3×int24 cm when
 `roomcode/world_bound` is over 327 m, 3×int16 otherwise), and the host places the node at that
-decoded position too, so every peer holds the same depth, in a wide world as well.
+decoded position too, so every peer holds the same depth, in a wide world as well. `WELCOME` carries
+the host's `world_bound`: a joining peer on the other side of 327 m would read every position at the
+wrong width, so it pushes an error and leaves with `world_bound_mismatch`.
 
 ## Prop states
 

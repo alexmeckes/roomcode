@@ -321,7 +321,8 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 
 - `static is_entity_event(type: int) -> bool` — Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 - `static world_bound() -> float`
-- `static wide_positions() -> bool` — Do 2D positions and the SPAWN position need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres hold (327.67 m); every peer must agree, so it comes from the project setting.
+- `static wide_positions() -> bool` — Do 2D positions and the SPAWN position need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres hold (327.67 m). Every peer must agree, so it comes from the project setting; WELCOME carries the host's, and a joining peer that disagrees leaves ("world_bound_mismatch"), since it would misparse every SPAWN.
+- `static wide_for(bound: float) -> bool` — wide_positions() for a given world bound (the host's, from WELCOME).
 - `static snap_cm(v: float) -> float` — A coordinate on the wire's cm grid, rounded as NetPacketWriter.put_pos rounds it.
 - `static tick_rate() -> int`
 - `static tick_mode() -> String` — Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset, the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
@@ -422,7 +423,8 @@ only if every peer readies the same entities in the same order. Dynamic ids come
 `addons/roomcode/core/session/session_levels.gd` · extends `NetSessionBase`
 
 Layer 2 of NetSession: switchable levels with a ready barrier, WELCOME handling (the level index
-arrives there), and the static-entity signature check that catches id-order mismatches.
+arrives there), the static-entity signature check that catches id-order mismatches, and the
+world_bound check (a peer that would decode positions at another width leaves).
 Host: switch every peer to levels[index]. Peers load, report ready, then level_ready fires.
 
 **Methods**

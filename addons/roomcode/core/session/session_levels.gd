@@ -1,7 +1,8 @@
 class_name NetSessionLevels
 extends NetSessionBase
 ## Layer 2 of NetSession: switchable levels with a ready barrier, WELCOME handling (the level index
-## arrives there), and the static-entity signature check that catches id-order mismatches.
+## arrives there), the static-entity signature check that catches id-order mismatches, and the
+## world_bound check (a peer that would decode positions at another width leaves).
 
 ## Host: switch every peer to levels[index]. Peers load, report ready, then level_ready fires.
 func change_level(index: int) -> void:
@@ -104,6 +105,12 @@ func _on_welcome(from: int, r: NetPacketReader) -> void:
 	var index := r.get_u8()
 	var generation := r.get_u16()
 	var host_sig := r.get_u32() if r.remaining() >= 4 else 0
+	var host_bound: float = r.get_f32() if r.remaining() >= 4 else NetSchema.world_bound()
+	if NetSchema.wide_for(host_bound) != NetSchema.wide_positions():
+		# Positions are int24 per axis on one side and int16 on the other: every SPAWN would misparse.
+		push_error("roomcode: the host's roomcode/world_bound is %.2f m and ours is %.2f m, on opposite sides of 327.67 m (int16 cm positions), so positions would not decode; set the same roomcode/world_bound on every peer. Leaving." % [host_bound, NetSchema.world_bound()])
+		leave("world_bound_mismatch")
+		return
 	session_started.emit(false)
 	if index != NO_LEVEL and levels.size() > index:
 		_load_level_locally(index, generation)

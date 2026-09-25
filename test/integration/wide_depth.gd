@@ -11,6 +11,9 @@ extends SceneTree
 ## host's depth to within 1 mm (a disagreement is a whole cm), the host within 1 cm of the depth it
 ## asked for, and draw it within 0.5 m of the host in the plane (the render delay at 1.5 m/s). The
 ## body's state is 14 bytes (wide).
+## Then client C joins pretending its roomcode/world_bound is 100 m (int16 positions) while it reads
+## WELCOME: it must push an error (expected in the log), end its session with "world_bound_mismatch"
+## before session_started or any spawn, and the host must drop it.
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/wide_depth.gd
 
 const BODY_AT := Vector3(400.0, 1.0, -400.125)
@@ -22,11 +25,17 @@ const SPEED := 1.5
 var host: NetSession
 var a: NetSession
 var b: NetSession
+var c: NetSession
 var port := NetTest.port(418)   # the PORT environment variable (default 47000) + 418
 var t := 0.0
 var started := false
 var spawned_at := -1.0
 var b_joined := false
+var c_joined_at := -1.0
+var c_started := false
+var c_reason := ""
+var c_ended_at := -1.0
+var host_peers_before_c := 0
 var body_id := 0
 var mover_id := 0
 var offset_id := 0
@@ -99,6 +108,16 @@ func _initialize() -> void:
 	host = _build("Host", scenes)
 	a = _build("A", scenes)
 	b = _build("B", scenes)
+	c = _build("C", scenes)
+	# C stands in for a peer whose roomcode/world_bound is 100 m while it reads the host's WELCOME.
+	c.register_handler(NetSchema.Packet.WELCOME, func(from: int, r: NetPacketReader) -> void:
+		ProjectSettings.set_setting("roomcode/world_bound", 100.0)
+		c._on_welcome(from, r)
+		ProjectSettings.set_setting("roomcode/world_bound", 2000.0))
+	c.session_started.connect(func(_is_host: bool) -> void: c_started = true)
+	c.session_ended.connect(func(reason: String) -> void:
+		c_reason = reason
+		c_ended_at = t)
 
 func _process(delta: float) -> bool:
 	if not started:
@@ -123,10 +142,28 @@ func _process(delta: float) -> bool:
 		b_joined = true
 		b.join(NetENetTransport.new(), {"port": port, "latency_ms": 30.0})
 	if t > 20.0:
-		return _done(["timed out (spawned at %.1f, B joined %s)" % [spawned_at, str(b_joined)]])
+		return _done(["timed out (spawned at %.1f, B joined %s, C joined at %.1f, C ended %s)" % [spawned_at, str(b_joined), c_joined_at, c_reason]])
 	if not b_joined or t - spawned_at < 5.0:
 		return false
-	_check_depths()
+	if c_joined_at < 0.0:
+		_check_depths()
+		host_peers_before_c = host.peers.size()
+		c_joined_at = t
+		print("wide depth: C joins with a narrow world_bound; the roomcode error that follows is expected")
+		c.join(NetENetTransport.new(), {"port": port})
+		return false
+	if c_reason == "" or t - c_ended_at < 1.0:
+		return false   # C's session ends at WELCOME; then give the host a second to see it go
+	if c_reason != "world_bound_mismatch":
+		fails.append("C: the session ended with %s, not world_bound_mismatch" % c_reason)
+	if c_started:
+		fails.append("C: session_started fired despite the world_bound mismatch")
+	if c.active:
+		fails.append("C: still active after the world_bound mismatch")
+	if c.registry.get_entity(body_id) or c.registry.get_entity(mover_id) or c.registry.get_entity(offset_id):
+		fails.append("C: spawned entities arrived despite the world_bound mismatch")
+	if host.peers.size() != host_peers_before_c:
+		fails.append("the host has %d peers after C left, %d before C joined" % [host.peers.size(), host_peers_before_c])
 	return _done(fails)
 
 func _check_depths() -> void:
@@ -176,7 +213,7 @@ func _rigid(n: String) -> RigidBody3D:
 	return rb
 
 func _done(f: Array[String]) -> bool:
-	for s in [host, a, b]:
+	for s in [host, a, b, c]:
 		if s.active:
 			s.leave()
 	if f.is_empty():
