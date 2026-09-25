@@ -1,10 +1,10 @@
 extends NetTest
-## NetBody on a host under the snapshot byte cap, through a session that records each peer's packets
-## instead of sending them (no transport): an entry the cap defers for a peer keeps the body sending
-## until that peer gets one, also once the body is quiet (a status change, its rest pose) with
-## rest_keyframe_s 0, where no keyframe would bring it later. The resend ranks 0 for peers that have
-## it, a probe writing the tick again keeps the debt, a peer that leaves is not waited for, and an
-## entry the cap can never hold is not sent (nor kept writing).
+## NetBody and NetTransform on a host under the snapshot byte cap, through a session that records each
+## peer's packets instead of sending them (no transport): an entry the cap defers for a peer keeps the
+## entity sending until that peer gets one, also once it stops (a body's status change or rest pose
+## with rest_keyframe_s 0, a transform's last pose), where nothing else would bring it later. The
+## resend ranks 0 for peers that have it, a probe writing the tick again keeps the debt, a peer that
+## leaves is not waited for, and an entry the cap can never hold is not sent (nor kept writing).
 
 class CaptureSession extends NetSession:
 	var got := {}   # peer -> Array of [tick, entity id, entry bytes]
@@ -132,6 +132,49 @@ func test_deferred_entries_reach_every_peer() -> void:
 	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
 	done()
 
+func test_deferred_transform_pose_reaches_every_peer() -> void:
+	var old_cap: int = ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200)
+	# One transform entry per packet: 7 + 4 + 19.
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", 30)
+	var s := _host()
+	var mover := _transform(s, Vector3.ZERO)
+	var door := _transform(s, Vector3(3, 0, 0))
+	for i in 10:
+		mover.body.position.x += 0.1
+		_tick(s)
+	var before := _count(s, 2, door.net_id, 0) + _count(s, 3, door.net_id, 0)
+	for i in 5:
+		mover.body.position.x += 0.1
+		_tick(s)
+	assert_eq(_count(s, 2, door.net_id, 0) + _count(s, 3, door.net_id, 0), before, "a still door sends nothing")
+
+	# The door moves once and stops: selected for peer 3, deferred for peer 2.
+	door.body.position = Vector3(4, 0, 0)
+	s._priority.clear()
+	s._priority[2] = {door.net_id: -5.0}
+	s._priority[3] = {door.net_id: 10.0}
+	var t0 := s.time.tick + 1
+	mover.body.position.x += 0.1
+	_tick(s)
+	assert_true(not _last(s, 3, door.net_id, t0).is_empty() and _last(s, 2, door.net_id, t0).is_empty(), "peer 3 has the new pose, peer 2 was deferred")
+	s._priority.clear()
+	for i in 10:
+		mover.body.position.x += 0.1
+		_tick(s)
+	var e := _last(s, 2, door.net_id, t0)
+	assert_true(not e.is_empty() and NetPacketReader.new(e[2]).get_pos().distance_to(Vector3(4, 0, 0)) < 0.01,
+		"peer 2 got the pose the door stopped at after the deferral")
+	assert_eq(_count(s, 3, door.net_id, t0 + 1), 0, "peer 3, which has it, got no resend in that time")
+	before = _count(s, 2, door.net_id, 0) + _count(s, 3, door.net_id, 0)
+	for i in 5:
+		mover.body.position.x += 0.1
+		_tick(s)
+	assert_eq(_count(s, 2, door.net_id, 0) + _count(s, 3, door.net_id, 0), before, "still again once peer 2 has it")
+	s.active = false
+	s.free()
+	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
+	done()
+
 func test_entry_the_cap_cannot_hold() -> void:
 	var old_cap: int = ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200)
 	# Under one body entry (7 + 4 + 26): never sent, and quiet like any resting body (expect one error).
@@ -162,6 +205,14 @@ func _host() -> CaptureSession:
 		s.peers[id] = {"state": NetSessionBase.PeerState.IN_GAME, "name": "p%d" % id, "rtt_ms": 0.0, "ready": false}
 	(Engine.get_main_loop() as SceneTree).root.add_child(s)
 	return s
+
+func _transform(s: NetSession, at: Vector3) -> NetTransform:
+	var n := Node3D.new()
+	n.position = at
+	var nt := NetTransform.new()
+	n.add_child(nt)
+	s.add_child(n)
+	return nt
 
 func _body(s: NetSession, at: Vector3, vel: Vector3) -> NetBody:
 	var rb := StatusBody.new()

@@ -63,7 +63,7 @@ Subclasses decide what they write into snapshots and how they consume them.
 - `should_send_from_client() -> bool` — Client: include this entity in the tick's upload to the host?
 - `send_priority(_to_peer: int) -> float` — Relative importance of this entity's snapshot for a given peer this tick. Accumulates across ticks while the entity is left out of a capped packet, so nothing starves. Default: everything equal.
 - `write_snapshot(_w: NetPacketWriter, _tick: int) -> void` — Write this entity's snapshot body. The session writes the [id, kind, len] prefix.
-- `snapshot_deferred(_peer: int, _tick: int) -> void` — The byte cap left the entry write_snapshot wrote at `tick` out of `peer`'s packet. It goes out on a later tick, with more priority, while the entity stays a candidate: one that stops sending once it has sent (NetBody at rest) must stay one until that peer has it.
+- `snapshot_deferred(_peer: int, _tick: int) -> void` — The byte cap left the entry write_snapshot wrote at `tick` out of `peer`'s packet. It goes out on a later tick, with more priority, while the entity stays a candidate: one that stops sending once it has sent (NetBody at rest, a still NetTransform) must stay one until that peer has it, and should rank 0 in send_priority for the peers that have it already.
 - `read_snapshot(_from: int, _tick: int, _r: NetPacketReader) -> void` — Consume exactly the bytes written by write_snapshot on the sending peer.
 - `handle_event(_type: int, _from: int, _r: NetPacketReader) -> void` — Reliable entity-scoped events (grab, release, rest...). The [type, id] prefix is already consumed.
 - `on_peer_left(_peer: int) -> void` — Called on the host when a peer leaves, for ownership cleanup.
@@ -904,7 +904,9 @@ drawn world stepping back about 7 times a second (PERF.md, "Latency").
 
 Host-authoritative transform replication for any Node3D (doors, platforms, vehicles).
 The host sends position and rotation each tick when moved; peers interpolate, placing the node
-every rendered frame with its physics interpolation off (see NetEntity.is_drawn_as_proxy).
+every rendered frame with its physics interpolation off (see NetEntity.is_drawn_as_proxy). A pose
+the snapshot byte cap deferred for a peer keeps coming until that peer has one
+(NetEntity.snapshot_deferred), so a node that stops right after is not left short of where it stopped.
 Entry: [pos 6][quat 7][vel 6], 19 bytes; with `plane` [pos 4][angle 2][vel 4], 10 bytes: the node
 stays at the depth along the plane's normal and turns only about the normal from the rotation it
 had in _ready (see NetPlane), on every peer.
@@ -918,8 +920,11 @@ had in _ready (see NetPlane), on every peer.
 **Methods**
 
 - `kind() -> int` — NetSchema.Kind.TRANSFORM.
-- `should_send_from_host() -> bool` — Streams whenever the transform moved since the last tick.
-- `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [pos 6][quat 7][vel 6], or in a plane [pos 4][angle 2][vel 4].
+- `should_send_from_host() -> bool` — Streams whenever the transform moved since the last tick, and until every peer the byte cap deferred its last pose for has it.
+- `send_priority(to_peer: int) -> float` — An entry that goes out only because the cap kept it from other peers ranks 0 for a peer that has it: spare room only.
+- `write_snapshot(w: NetPacketWriter, tick: int) -> void` — [pos 6][quat 7][vel 6], or in a plane [pos 4][angle 2][vel 4].
+- `snapshot_deferred(peer: int, _tick: int) -> void` — The byte cap deferred this tick's entry for `peer`: keep sending, still or not, until it has one. A resend (the entry repeated for another peer) is owed only to a peer owed already.
+- `on_peer_left(peer: int) -> void` — A peer that left is not waited for.
 - `render_tick() -> float` — A pinned interpolation_delay_ticks behind the buffer's arrival clock, else NetEntity's.
 - `read_snapshot(_from: int, tick: int, r: NetPacketReader) -> void` — Buffer the pose; _process places it.
 
