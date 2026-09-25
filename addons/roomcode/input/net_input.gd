@@ -106,6 +106,7 @@ func _ready() -> void:
 	session.register_handler(NetSchema.Packet.INPUT, _on_input_packet)
 	session.time.ticked.connect(_on_tick)
 	session.peer_left.connect(forget)
+	session.peers_changed.connect(_prune_gone)
 	session.session_ended.connect(_on_session_ended)
 	_resize()
 
@@ -399,6 +400,15 @@ func _physics_process(_delta: float) -> void:
 	set_input(session.local_id, b, a)
 	apply_due(now)
 
+# Host: a peer that sent input while joining and dropped before it was in game gets no peer_left;
+# forget every packet sender the session no longer lists (bots never send packets, so they stay).
+func _prune_gone() -> void:
+	if session == null or not session.is_host:
+		return
+	for peer in _heard.keys() + _seqs.keys():
+		if not session.peers.has(peer):
+			forget(peer)
+
 func _has_axes(peer: int) -> bool:
 	for v in (_axes.get(peer, PackedFloat32Array()) as PackedFloat32Array):
 		if v != 0.0:
@@ -420,7 +430,7 @@ func _send_current() -> void:
 	stats["sent"] += 1
 
 func _on_input_packet(from: int, r: NetPacketReader) -> void:
-	if session == null or not session.is_host or from == session.local_id:
+	if session == null or not session.is_host or from == session.local_id or not session.peers.has(from):
 		return
 	var d := decode(r, bit_bytes(), axis_count())
 	if d.is_empty():

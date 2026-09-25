@@ -152,6 +152,23 @@ func _on_session_ended(_reason: String) -> void:
 	_set_proxy_draw(false)
 	rb.freeze_mode = _saved_freeze_mode
 	rb.freeze = _saved_freeze
+	# The next session has its own timeline: an old host's ticks would block the new host's stream.
+	buffer.clear()
+	last_snapshot_tick = -1
+	drawn_tick = -1.0
+	_last_st = []
+	_last_st_tick = -1
+	_filled_tick = -1
+	_status_ticks.clear()
+	_status_vals.clear()
+	status = null
+	status_tick = -1.0
+	_decided_tick = -1
+	_tick_state = []
+	_rest = 0
+	_rest_pos = Vector3.INF
+	_synced_status = false
+	quiet = false
 
 func _configure(is_host: bool) -> void:
 	if rb == null:
@@ -248,8 +265,8 @@ func send_priority(to_peer: int) -> float:
 ## Host: a peer finished joining (or loading a new level): send it this body's state reliably, so a
 ## body resting away from where the level put it is right before its first keyframe.
 func _on_peer_joined(peer: int) -> void:
-	if session == null or not session.is_host or peer == session.local_id or rb == null:
-		return
+	if session == null or not session.is_host or peer == session.local_id or rb == null or (node and node.is_queued_for_deletion()):
+		return   # a body despawned this frame: the peer never gets its spawn, so no BODY_SYNC either
 	# The state this tick's snapshots carry (read when the tick went out); a physics step may have
 	# run since, which would be labelled with the wrong tick.
 	var fresh := _decided_tick == session.time.tick and not _tick_state.is_empty()
