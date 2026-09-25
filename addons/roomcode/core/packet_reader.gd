@@ -90,3 +90,38 @@ func get_angvel() -> Vector3:
 ## Returns [pos, rot, lin, ang].
 func get_body_state() -> Array:
 	return [get_pos(), get_quat(), get_vel(), get_angvel()]
+
+## Signed 24-bit little-endian.
+func get_s24() -> int:
+	var lo := _buf.get_u8()
+	var v := lo | (_buf.get_u16() << 8)
+	return v - 0x1000000 if v >= 0x800000 else v
+
+## Position in a plane (put_pos2): 4 bytes, or 6 with `wide`.
+func get_pos2(wide: bool = false) -> Vector2:
+	if wide:
+		var x := get_s24()
+		return Vector2(x, get_s24()) / NetSchema.POS_SCALE
+	var a := _buf.get_16()
+	return Vector2(a, _buf.get_16()) / NetSchema.POS_SCALE
+
+## One angle in [-PI, PI) (put_angle).
+func get_angle() -> float:
+	var v := _buf.get_u16()
+	return float(v - 65536 if v >= 32768 else v) / NetSchema.ANGLE_SCALE
+
+## Velocity in a plane (put_vel2).
+func get_vel2() -> Vector2:
+	var a := _buf.get_16()
+	return Vector2(a, _buf.get_16()) / NetSchema.VEL_SCALE
+
+## Angular velocity about one axis (put_angvel1).
+func get_angvel1() -> float:
+	return _buf.get_16() / NetSchema.ANGVEL_SCALE
+
+## [Vector2 pos, float angle, Vector2 lin, float ang] (put_body_state_2d).
+func get_body_state_2d(wide: bool = false) -> Array:
+	var p := get_pos2(wide)
+	var a := get_angle()
+	var l := get_vel2()
+	return [p, a, l, get_angvel1()]

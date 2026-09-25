@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 6   # 6: static entity signature in WELCOME / LEVEL_CHANGE / LEVEL_READY
+const PROTOCOL_VERSION := 7   # 7: INPUT (NetInput), BODY_SYNC and Kind.BODY (NetBody), 2D states
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -38,19 +38,21 @@ enum Packet {
 	STATE_SET = 34,     # authority -> host -> all: [u16 n]{[string key][bytes value]} (NetState)
 	STATE_REQUEST = 35, # client -> host: same body; applied if the host's validate callback allows
 	ANIM_TRIGGER = 36,  # owner -> host -> all: [string name] one-shot animation (NetAnimation)
+	BODY_SYNC = 37,     # host -> one: [u32 tick][state][status bytes] a NetBody's state for a peer that joined
 	EVENT = 39,         # named event: [u32 origin][u32 to][string name][bytes args]
 	VOICE = 40,
+	INPUT = 41,         # client -> host, CH_SNAPSHOT: [u16 seq][u8 n][n x bits, newest first][axes s8] (NetInput)
 }
 
 ## Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 static func is_entity_event(type: int) -> bool:
-	return (type >= Packet.GRAB and type <= Packet.COHOLD_RELEASE) or (type >= Packet.STATE_SET and type <= Packet.ANIM_TRIGGER)
+	return (type >= Packet.GRAB and type <= Packet.COHOLD_RELEASE) or (type >= Packet.STATE_SET and type <= Packet.BODY_SYNC)
 
 ## Prop snapshot entry subtypes (first byte of a PROP entry body).
 enum PropEntry { BODY = 0, COHOLD_TARGET = 1 }
 
 ## Entity kinds carried in snapshots.
-enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2, STATE = 3 }
+enum Kind { PROP = 0, PLAYER = 1, TRANSFORM = 2, STATE = 3, BODY = 4 }
 
 ## Prop states. Mirrors section 8 of the research report.
 enum PropState { AT_REST = 0, SIMULATING = 1, HELD = 2, RELEASED = 3, CO_HELD = 4 }
@@ -62,9 +64,17 @@ const ANGVEL_SCALE := 100.0
 const QUAT_SCALE := 32767.0
 const S16_MAX := 32767.0
 const S16_MIN := -32768.0
+const S24_MAX := 8388607.0
+const S24_MIN := -8388608.0
+const ANGLE_SCALE := 65536.0 / TAU   ## one angle (2D states): a full turn in a u16
 
 static func world_bound() -> float:
 	return float(ProjectSettings.get_setting("roomcode/world_bound", 300.0))
+
+## Do 2D positions need int24 per axis? Only when roomcode/world_bound is past what int16 centimetres
+## hold (327.67 m); every peer must agree, so it comes from the project setting.
+static func wide_positions() -> bool:
+	return world_bound() > S16_MAX / POS_SCALE
 
 static func tick_rate() -> int:
 	return int(ProjectSettings.get_setting("roomcode/tick_rate", 30))
