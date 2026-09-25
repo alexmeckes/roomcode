@@ -8,7 +8,8 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
 
 - `addons/roomcode/` the product. Entities are child nodes: `NetProp` under a RigidBody3D, `NetPlayer`
   + `NetGrabber` + `NetAnimation` under a CharacterBody3D, `NetState` under anything, `NetTransform`
-  under a Node3D. `net.gd` is the `Roomcode` autoload (a `NetSession`).
+  under a Node3D, `NetBody` under a host-simulated RigidBody3D. `NetInput` (one per session, not an
+  entity) carries clients' buttons to the host. `net.gd` is the `Roomcode` autoload (a `NetSession`).
   - `core/` `NetSession` split into layers under `core/session/` (base: state, lifecycle, raw
     channel, peers, identity, kick, named events, ping → levels → entities and spawn → snapshots;
     `net_session.gd` is the top and registers handlers), `NetTime` (30 Hz tick; `tick_mode`
@@ -17,7 +18,8 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
     `PROTOCOL_VERSION` when the wire changes), `NetState`, `NetOptions`.
   - `transport/` `NetTransport` adapter; ENet, WebRTC (+ `NetSignalingClient`), Steam, lag simulator.
   - `replication/` snapshot buffer, `NetTransform`, `NetRenderClock` (the adaptive render delay the
-    session keeps per sending peer). `physics/` prop state machine, grabber.
+    session keeps per sending peer), `NetPlane` (2D state for plane-locked bodies). `physics/` prop
+    state machine, grabber, `NetBody`. `input/` `NetInput`.
   - `player/` player, animation, spectator. `voice/` TwoVoIP voice. `ui/` HUD and lobby panel.
 - `sample/` warehouse level, first-person player, HUD, `main.gd` (the game: menu, hosting,
   spawning, scoreboard, lobby). `sample/harness/harness.gd` is the first child of Main and fills
@@ -25,6 +27,8 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
   `--tick-mode`, `--interpolation`, `--delay-ticks`), adds `bot.gd` (scripted players for the
   scenarios; `--bot=latency` runs `latency_probe.gd`, the input-to-motion probe behind
   `scenario_latency.sh` / `analyze_latency.py`) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
+  `sample/bodies/` is NetInput + NetBody (side view, pushers and balls); `--bot` adds `bodies_bot.gd`,
+  the player and logger behind `scenario_bodies.sh` / `compare_bodies.py`.
 - `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`), its Node test,
   `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration

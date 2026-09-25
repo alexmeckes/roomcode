@@ -97,7 +97,9 @@ Roomcode.host(NetENetTransport.new(), {"port": 47000})      # or Roomcode.join(N
 ```
 
 `NetTransform` under any `Node3D` replicates host-driven movement (doors, platforms). Godot's own
-`@rpc` keeps working alongside.
+`@rpc` keeps working alongside. For physics only the host runs (balls players push, boulders),
+put `NetBody` under the `RigidBody3D` and read clients' buttons on the host from `NetInput`;
+`sample/bodies/` is a side-view example whose bodies travel in 12 bytes each.
 
 5. Game state: a `NetState` child under any node holds replicated key/values. The host (or the
    owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other
@@ -133,6 +135,7 @@ test/integration/scenario_hazard.sh                # throw into a pit, fall out,
 test/integration/scenario_rejoin.sh                # @rpc chat, scored events, leave, rejoin with score and slot
 test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
 test/integration/scenario_latency.sh               # input to drawn motion (i2m), the host's share, underruns
+test/integration/scenario_bodies.sh                # NetInput + NetBody: agreement, late join, bytes per guest
 test/integration/scenario_crossnet.sh              # a GitHub Actions runner joins from another network
 test/run_all.sh                                    # all of the above with a pass/fail table
 node infra/signaling/test/signaling.test.mjs       # the Worker alone (SIGNAL_BASE=wss://... for the live one)
@@ -147,11 +150,12 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 - `addons/roomcode/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
 - `addons/roomcode/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
 - `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit
-- `addons/roomcode/replication` snapshot buffer, `NetTransform`, `NetRenderClock` (adaptive render delay)
-- `addons/roomcode/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`
+- `addons/roomcode/replication` snapshot buffer, `NetTransform`, `NetRenderClock` (adaptive render delay), `NetPlane` (2D states)
+- `addons/roomcode/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`, `NetBody` (host-simulated bodies, status bytes)
+- `addons/roomcode/input` `NetInput`: clients' buttons and axes to the host, with loss-proof press edges
 - `addons/roomcode/player` `NetPlayer` (alive flag, kill plane), `NetAnimation`, `NetSpectator`
 - `addons/roomcode/ui` `NetHud` overlay, `NetLobby` panel
-- `sample/` warehouse level, first-person player, HUD, `minimal/` (the 60-line integration), `harness/` (CLI and URL options, bots, timed actions for the tests)
+- `sample/` warehouse level, first-person player, HUD, `minimal/` (the 60-line integration), `bodies/` (NetInput + NetBody), `harness/` (CLI and URL options, bots, timed actions for the tests)
 - `test/` unit, integration, bench
 
 See `docs/concepts.md` for how it works and `godot-multiplayer-research.md` for why.

@@ -25,10 +25,10 @@ for f in files:
             sig = m.group(1) + (m.group(2) or "()")
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
             signals.append((sig, " ".join(pending) or trailing)); pending = []; continue
-        m = re.match(r"^@export[^ ]* var (\w+)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
+        m = re.match(r"^@export\w*(?:\((?:\"[^\"]*\"|[^)\"])*\))?\s+var (\w+)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
         if m:
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
-            exports.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip(), " ".join(pending) or trailing)); pending = []; continue
+            exports.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip().rstrip(":").strip(), " ".join(pending) or trailing)); pending = []; continue
         m = re.match(r"^(?:static )?var ([a-z]\w*)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
         if m:
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""

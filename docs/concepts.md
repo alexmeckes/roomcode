@@ -74,6 +74,12 @@ authority for) to the host, which relays the latest state to everyone.
 
 Quantization: position 3×int16 at cm precision, smallest-three quaternion in 7 bytes, velocities
 3×int16 at mm/s. A full rigid state is 25 bytes. A 200-prop tick encodes in 0.47 ms of GDScript.
+A body locked to a plane (`NetBody` or `NetTransform` with `plane`) sends 2D state instead: position
+2×int16 cm (2×int24 when `roomcode/world_bound` is over 327 m), the angle about the plane's normal in
+a u16 (0.0055°), velocity 2×int16 mm/s and angular velocity 1×int16: 12 bytes (`NetTransform`: 10,
+no angular velocity). The depth along the normal and the rotation the node had in `_ready` are the
+same on every peer and never travel, so such a node may only turn about the normal. The errors stay
+inside the 3D state's: at most 0.71 cm, 0.003°, 0.7 mm/s and 0.005 rad/s.
 
 ## Prop states
 
@@ -101,6 +107,48 @@ broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a 
 When two peers drop in the same frame, ENet has closed both before the session hears of the first;
 `send` skips any peer the transport reports closed, so the first one's cleanup broadcasts (despawns,
 peer list, a game's `peer_left` handlers) never go to the second.
+
+## Host-simulated bodies and input
+
+For physics the players push rather than carry (balls, boulders, see-saw planks, a pusher each
+player drives), the host simulates everything and clients only send input:
+
+- **`NetInput`** (one per session, anywhere under it) sends each client's buttons (a bitfield of up
+  to 32, `actions` in bit order) and optional analog axes (one signed byte each) to the host on the
+  unreliable snapshot channel: `[INPUT][seq u16][n u8][n bit states, newest first][axes]`. The
+  client samples every rendered frame and sends a change at once, repeats it on the next
+  `repeat_ticks` ticks and sends a keepalive every `keepalive_ms`. `seq` advances only on a change,
+  so the `history` (4) states in a packet are the last distinct ones: when packets are lost the
+  host replays the history the next one carries, and a tap that began and ended inside a lost
+  packet still becomes a press edge. The host keeps the newest state per peer (u16 wraparound),
+  refreshes its own input and whatever is due at the start of every physics step, and game code
+  reads `bits(peer)`, `held`, `pressed`, `consume_press` (once per edge, within `press_ttl_ms`) and
+  `axis`. Bots write theirs with `set_bits(peer, bits)` under ids no peer has. A peer that leaves is
+  forgotten; one silent for `timeout_ms` is released. `extra_delay_ms` makes every change take
+  effect later on the host, for blind A/B tests of latency.
+- **`NetBody`** under a `RigidBody3D`: the host streams pose and velocity every tick while it moves
+  (the state after the latest physics step, `NetEntity.rigid_state`), plus the body script's status
+  bytes (`write_status(w)`). Still for `REST_TICKS` ticks, it only sends a keyframe every
+  `rest_keyframe_s`, or at once when the status changes. Clients draw a frozen kinematic proxy at
+  the session's render tick and call `apply_status(status)` with the newest status at or before
+  that tick, so a tint or flag changes in the frame the delayed motion reaches it. When a quiet
+  body moves again the gap is filled with its rest pose (replaced if the real tick was only late).
+  A peer that joins gets every body's state reliably (`BODY_SYNC`), so a body resting away from
+  its level pose is right in the first frame.
+
+Which one: `NetProp` for props players grab, carry and throw (authority moves to the holder and the
+thrower, whose view is the truth); `NetBody` for bodies only the host moves (no grab state machine,
+status bytes, the plane encoding); `NetTransform` for a node the host moves without physics (doors,
+platforms). Host-simulated games want `roomcode/tick_mode = "after_physics"` (each tick leaves right
+after the step it carries) and `roomcode/interpolation = "adaptive"`; `sample/bodies/` sets both.
+
+In `sample/bodies/` (five balls and a pusher per player, side view, tick 30,
+`test/integration/scenario_bodies.sh`, 40 ms one way, ±10 ms jitter, 2% upload loss) the clients
+draw every body within 2 cm of where the host had it at the drawn tick in 99.9% of frames (p99
+0.54 cm). A body entry costs 16.7 bytes on the wire with the plane encoding (4 header, 12 state,
+0.7 status on average) against 29.8 in 3D; per body entry received, a guest's whole download was
+18.0 bytes against 30.2 (-40%), 2.8 kB/s per guest with three players. A client's whole upload,
+input included, was about 120 B/s.
 
 ## Players
 
@@ -157,7 +205,8 @@ first is still connected is treated as a new player.
 
 On `HELLO` the host replays every dynamic spawn to the newcomer, then each prop sends what a
 newcomer cannot infer: `GRAB_ACK` for held props, `REST` for resting ones, `RELEASE` with the
-latest streamed state for in-flight ones.
+latest streamed state for in-flight ones. Each `NetBody` sends `BODY_SYNC`: its state and status
+bytes at the current tick.
 
 ## Transport notes
 
