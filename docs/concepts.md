@@ -256,10 +256,12 @@ spawns. Snapshots are only sent to peers in the IN_GAME state.
 The host encodes every entry once per tick and ranks entries per peer by accumulated priority
 (props by speed, recent interaction and distance to that peer's player; players fixed high). Entries
 that fit under the 1200-byte cap go out; the rest carry their priority into the next tick, and the
-entity hears of it (`snapshot_deferred`): a quiet `NetBody` keeps sending until every peer it was
-deferred for has its new status or rest pose, instead of waiting for a keyframe. In a 200-box scene
-with two players shoving through it, about a dozen entries per tick move and nothing is deferred;
-the cap only bites when far more than 40 things move at once.
+entity hears of it (`snapshot_deferred`): a quiet `NetBody` or a still `NetTransform` keeps sending
+until every peer it was deferred for has its new status or last pose, instead of waiting for a
+keyframe or the next move, and ranks 0 for the peers that already have it (it only fills spare room
+there). An entry the cap could never hold is not sent at all, with an error naming the cap to set.
+In a 200-box scene with two players shoving through it, about a dozen entries per tick move and
+nothing is deferred; the cap only bites when far more than 40 things move at once.
 
 ## Worker limits
 
