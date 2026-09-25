@@ -9,7 +9,8 @@ extends SceneTree
 ## transform once every _process has run. Placing proxies in _physics_process drew them up to a
 ## physics step behind, a rigid proxy up to a network tick (centimetres at this speed); placed every
 ## frame with interpolation off they must match to within 2 mm. The host's copies keep physics
-## interpolation.
+## interpolation. The host's snapshots of the coasting prop, written in _process, must carry the
+## physics server's pose (its latest step), not the node's (a step, 5 cm, behind).
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/proxy_draw.gd
 
 var port := NetTest.port(415)   # the PORT environment variable (default 47000) + 415
@@ -46,6 +47,8 @@ var client_nodes := {}
 var probe: Probe
 var t := 0.0
 var started := false
+var prop_fresh := 0
+var prop_stale := 0
 
 func _build(n: String, nodes: Dictionary) -> NetSession:
 	# Each peer in its own 3D world, as in its own process: the host's live box must not collide
@@ -115,6 +118,22 @@ func _initialize() -> void:
 	root.add_child(probe)
 	for k in ["transform", "prop", "player"]:
 		probe.entities.append([k, client_nodes[k]])
+	host.time.ticked.connect(_check_prop_snapshot)   # after the session's handler: the tick is written
+
+## The host's prop entry, written again as the session wrote it for this tick.
+func _check_prop_snapshot(tick: int) -> void:
+	var np := host_nodes["prop"] as NetProp
+	if not host.active or Engine.is_in_physics_frame() or not np.should_send_from_host():
+		return
+	var w := NetPacketWriter.new()
+	np.write_snapshot(w, tick)
+	var r := NetPacketReader.new(w.bytes())
+	r.get_u8()
+	var x: float = (r.get_body_state()[0] as Vector3).x
+	if absf(x - (NetEntity.rigid_state(np.rb)[0] as Vector3).x) < 0.006:
+		prop_fresh += 1
+	elif absf(x - np.rb.global_position.x) < 0.006:
+		prop_stale += 1
 
 func _physics_process(delta: float) -> bool:
 	if not started:
@@ -156,6 +175,9 @@ func _process(delta: float) -> bool:
 		var host_body: Node3D = (host_nodes[k] as NetEntity).body
 		if not host_body.is_physics_interpolated_and_enabled():
 			fails.append("%s: the host's copy lost physics interpolation" % k)
+	print("proxy draw: host prop snapshots %d with the latest step, %d a step old" % [prop_fresh, prop_stale])
+	if prop_fresh < 50 or prop_stale > 0:
+		fails.append("the host's prop snapshots carry the node's pose, a step old (%d fresh, %d stale)" % [prop_fresh, prop_stale])
 	return _done(fails)
 
 func _done(fails: Array[String]) -> bool:

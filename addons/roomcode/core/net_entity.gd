@@ -77,6 +77,20 @@ func write_spawn_state(_w: NetPacketWriter) -> void:
 func read_spawn_state(_r: NetPacketReader) -> void:
 	pass
 
+## [position, rotation, linear velocity, angular velocity] of a rigid body after its latest physics
+## step. Outside a physics frame a live body's node still shows the step before (the engine copies
+## step results into the nodes at the start of the next physics frame), so a snapshot written in
+## _process from the node carries state a step old; the physics server already has the step's result.
+## A frozen body is moved through its node, so it is read from there.
+static func rigid_state(rb: RigidBody3D) -> Array:
+	if rb.freeze or not rb.is_inside_tree():
+		return [rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity]
+	var rid := rb.get_rid()
+	var xf: Transform3D = PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	return [xf.origin, xf.basis.get_rotation_quaternion(),
+		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY) as Vector3,
+		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY) as Vector3]
+
 ## True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and
 ## NetTransform place proxies every rendered frame, in _process (priority -20, before game code),
 ## at the pose their buffer gives for that frame's render tick, with the body's physics

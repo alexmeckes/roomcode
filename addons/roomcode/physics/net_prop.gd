@@ -504,7 +504,8 @@ func should_send_from_client() -> bool:
 		return true
 	return state == NetSchema.PropState.RELEASED and is_authority_local()
 
-## [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B].
+## [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B]. A live body is read from the
+## physics server (NetEntity.rigid_state): its latest step, which the node only shows a frame later.
 func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	if not session.is_host and _local_cohold and _hand:
 		w.put_u8(NetSchema.PropEntry.COHOLD_TARGET)
@@ -514,7 +515,8 @@ func write_snapshot(w: NetPacketWriter, _tick: int) -> void:
 	if session.is_host and state == NetSchema.PropState.RELEASED:
 		w.put_body_state(_latest_state[0], _latest_state[1], _latest_state[2], _latest_state[3])
 	else:
-		w.put_body_state(rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity)
+		var st := NetEntity.rigid_state(rb)
+		w.put_body_state(st[0], st[1], st[2], st[3])
 
 ## Host: releaser state or a holder's hand target. Client: the host's stream into the buffer.
 func read_snapshot(from: int, tick: int, r: NetPacketReader) -> void:
