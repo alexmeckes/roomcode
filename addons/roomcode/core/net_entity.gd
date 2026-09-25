@@ -15,6 +15,7 @@ var drawn_tick := -1.0
 ## Proxies: how the buffer sampled at drawn_tick: "interp", "extrap" or "hold" ("" before the first).
 var drawn_mode := ""
 var _proxy_draw := false
+static var _physics_threaded := -1
 var _saved_interpolation := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
 func _ready() -> void:
@@ -85,9 +86,12 @@ func read_spawn_state(_r: NetPacketReader) -> void:
 ## step. Outside a physics frame a live body's node still shows the step before (the engine copies
 ## step results into the nodes at the start of the next physics frame), so a snapshot written in
 ## _process from the node carries state a step old; the physics server already has the step's result.
-## A frozen body is moved through its node, so it is read from there.
+## A frozen body is moved through its node, so it is read from there, and so is every body when
+## physics runs on its own thread (physics/3d/run_on_separate_thread: a server read would wait for it).
 static func rigid_state(rb: RigidBody3D) -> Array:
-	if rb.freeze or not rb.is_inside_tree():
+	if _physics_threaded < 0:
+		_physics_threaded = 1 if bool(ProjectSettings.get_setting("physics/3d/run_on_separate_thread", false)) else 0
+	if rb.freeze or not rb.is_inside_tree() or _physics_threaded == 1:
 		return [rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity]
 	var rid := rb.get_rid()
 	var xf: Transform3D = PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
