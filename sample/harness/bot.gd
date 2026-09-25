@@ -1,18 +1,24 @@
 extends Node
 ## Scripted player for headless runs. mode "observer" only logs; "grab_throw" walks to prop #1,
-## grabs it, carries it, throws it, then logs. Log lines are JSON, one per sample.
+## grabs it, carries it, throws it, then logs; "latency" runs latency_probe.gd (host, or a client with
+## --latency-role=driver|observer) and logs only what the probe writes. Log lines are JSON, one per
+## sample.
 
 var mode := "observer"
 var log_path := ""
 var exit_after := 0.0
 var target_id := 1
 var voice_sine := false
+var latency_role := "observer"
 var _sine_phase := 0.0
+var _latency = null   # latency_probe.gd, untyped: its members are set dynamically
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--target="):
 			target_id = int(a.substr(9))
+		if a.begins_with("--latency-role="):
+			latency_role = a.substr(15)
 		if a == "--voice-sine":
 			voice_sine = true
 var _t := 0.0
@@ -28,6 +34,14 @@ var _shots_taken := 0
 func _ready() -> void:
 	if log_path != "":
 		_log = FileAccess.open(log_path, FileAccess.WRITE)
+	if mode == "latency":
+		_latency = preload("res://sample/harness/latency_probe.gd").new()
+		_latency.name = "LatencyProbe"
+		_latency.role = "host" if get_parent().opts.has("host") else latency_role
+		_latency.prop_id = target_id
+		_latency.write = _write
+		_latency.stop_at = exit_after - 1.5 if exit_after > 0.0 else 0.0
+		add_child(_latency)
 	Roomcode.session_ended.connect(func(r: String): _write({"event": "session_ended", "reason": r, "t": snappedf(_t, 0.01)}))
 	Roomcode.session_started.connect(func(h: bool): _write({"event": "session_started", "host": h, "t": snappedf(_t, 0.01)}))
 	Roomcode.peer_rejoined.connect(func(id: int, prev: int): _write({"event": "peer_rejoined", "id": id, "prev": prev, "score": int(Roomcode.persist(id).get("score", 0)), "t": snappedf(_t, 0.01)}))
@@ -105,7 +119,7 @@ func _process(delta: float) -> void:
 		_stat_t = 0.0
 		var st: Dictionary = (Roomcode.transport as NetENetTransport).peer_stats(1)
 		print("enet t=%.1f thr=%d lastrtt=%d lastvar=%d rtt=%d var=%d epoch=%d cnt=%d" % [_t, st.get("throttle", -1), st.get("last_rtt", -1), st.get("last_var", -1), st.get("rtt", -1), st.get("rtt_var", -1), st.get("epoch", -1), st.get("counter", -1)])
-	if _log_t >= 0.1:
+	if _log_t >= 0.1 and mode != "latency":
 		_log_t = 0.0
 		_hook_remote_triggers()
 		var p := _prop()
@@ -479,8 +493,9 @@ func _set_phase(p: String) -> void:
 func _write(d: Dictionary) -> void:
 	var line := JSON.stringify(d)
 	if _log:
-		_log.store_line(line)
-		_log.flush()
+		if _log.is_open():   # closed on exit; the latency probe may still write in that frame
+			_log.store_line(line)
+			_log.flush()
 	else:
 		print("bot: " + line)
 func _state_counts() -> Array:
