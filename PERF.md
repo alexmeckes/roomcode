@@ -138,7 +138,37 @@ Snapshot reads from the physics server cost 0.10 ms per tick for 200 moving bodi
 the nodes.
 
 On these numbers adaptive became the default (`roomcode/interpolation`, was "fixed"). The one known
-tradeoff is the tick 60, +-30 ms row: 13 ms more drawn age, in exchange for no backward steps. A game
-that prefers the 13 ms sets `roomcode/interpolation = "fixed"`. With the default, the session smoke
+tradeoff is the tick 60, +-30 ms row: 13 ms more drawn age, in exchange for no backward steps (about
+5 ms since the staleness cover below). A game that prefers those ms sets
+`roomcode/interpolation = "fixed"`. With the default, the session smoke
 test (60 ms one way, no jitter, tick 30, one run) measures a client lag of 0.130 m at 1 m/s, against
 0.175 m with the fixed delay in the 2026-09-14 run above.
+
+Staleness cover (2026-09-25). The delay was 1 tick + the 98th percentile of lateness + 0.1 + bias:
+enough for the next snapshot to be in almost always. A frame only underruns when nothing at or past
+its tick has arrived, though, and with jitter over several ticks packets overtake each other, so on
+the +-30 ms row that covered more than needed (0.06% underruns). `NetRenderClock` now also measures
+how old the newest snapshot gets against the fastest path for all but 1% of the time (`staleness`,
+from the stretches each newest tick held) and builds on the smaller of the two. Adaptive before
+(`15cf4b0`) against after, interleaved run by run, 3 runs each, LAG 40, 2% loss, free tick mode:
+
+| Tick, jitter | Build | drawn age median | delay (ticks) | i2m median / p95 (n) | p2p median / p95 | host share | down + render | underruns | agree (5 cm) | err p99 | steps back /min |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 60, +-30 ms | before | 93 ms | 5.10 | 158 / 185 (90) | 166 / 199 | 21.8 | 88.3 | 0.02% | 99.4% | 4.9 cm | 0.0 |
+| 60, +-30 ms | after | 86 ms | 4.74 | 152 / 179 (99) | 157 / 200 | 21.0 | 80.4 | 0.19% | 99.4% | 5.0 cm | 0.0 |
+| 60, +-15 ms | before | 78 ms | 3.44 | 133 / 146 (90) | 153 / 193 | 14.8 | 72.2 | 0.13% | 100.0% | 0.0 cm | 0.0 |
+| 60, +-15 ms | after | 78 ms | 3.39 | 138 / 158 (92) | 146 / 174 | 21.0 | 70.6 | 0.18% | 100.0% | 3.4 cm | 0.0 |
+| 30, +-15 ms | before | 105 ms | 2.49 | 166 / 191 (93) | 192 / 224 | 39.4 | 81.2 | 0.27% | 99.9% | 0.1 cm | 0.0 |
+| 30, +-15 ms | after | 104 ms | 2.40 | 165 / 192 (91) | 193 / 219 | 40.9 | 79.1 | 0.42% | 99.9% | 0.0 cm | 0.0 |
+
+The tick 60 +-15 ms i2m rose by the host's share (15 to 21 ms: in free mode the host tick's phase
+against physics is fixed per run and anything up to a step), while the render part fell. Run again
+with `TICK_MODE=after_physics`, which holds that phase: before 136 / 150 (93), age 81 ms, delay 3.53,
+0.19%; after 130 / 152 (91), age 77 ms, delay 3.44, 0.23%. Fixed against after in the same session
+(tick 60, +-30 ms, 3 runs each, interleaved): fixed age 79 ms, i2m 138 / 173 (host share 14.3, down
+79.9), 1.43% underruns, 424 steps back a minute; after age 84 ms, i2m 145 / 174 (host share 21.2,
+down 76.7), 0.27%, none. So the tradeoff there is about 5 ms of drawn age, and none in the render
+part of i2m. Error p99 flips between 0.0 and 3-5 cm per run (it lands on the 1% of frames nearest
+the turns): at tick 60 +-15 ms free it was 0.0 in the three before runs and in one of the three
+after runs, and 0.0 in all six after_physics runs; agreement within 5 cm was 99.96% before and
+99.97% after.

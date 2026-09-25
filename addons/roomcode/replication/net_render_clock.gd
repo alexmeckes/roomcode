@@ -8,9 +8,15 @@ extends RefCounted
 ## Adaptive (roomcode/interpolation = "adaptive", the default): render tick = now + anchor - delay.
 ## `anchor` follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S:
 ## the path with the least delay and no jitter), and `delay` is how far behind that the render runs:
-## 1 tick (the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against
-## the fastest path + MARGIN + `bias`, never below FLOOR. So the delay follows the jitter the link has:
-## at the floor on a quiet one, growing on a jittery one until underruns stay rare. Underrun
+## `need` + MARGIN + `bias`, never below FLOOR. `need` is the smaller of two covers. One is 1 tick
+## (the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against the
+## fastest path, so the next snapshot is almost always in. The other, `staleness`, is how old the
+## newest snapshot got (against the fastest path) for all but STALE_SHARE of the time: a frame only
+## underruns when nothing at or past its tick has arrived, and when jitter spans several ticks the
+## packets overtake each other, so a later one is usually in before a late one. The second is the
+## smaller on such links (tick 60 with +-30 ms: about 0.4 ticks less), the first on links that keep
+## their order. So the delay follows the jitter the link has: at the floor on a quiet one, growing on
+## a jittery one until underruns stay rare. Underrun
 ## feedback: when more than half of UNDER_TARGET of the frames in FEEDBACK_S were drawn past the
 ## newest snapshot (while the stream was flowing: frames past a snapshot that turns out to be the
 ## last before a pause are not underruns), `bias` rises by BIAS_STEP; it decays by BIAS_DECAY per
@@ -25,9 +31,9 @@ extends RefCounted
 ## newest tick advanced by the time since it arrived, smoothed as NetSnapshotBuffer does) -
 ## fixed_delay; NetProp, NetPlayer and NetTransform use their own buffers' arrival clocks then, which
 ## run within a fraction of a tick of this one. The one measured case where fixed draws closer: tick
-## 60 with +-30 ms of jitter, 13 ms, because in-order (early) packets pull its arrival clock ahead of
-## the average path; it pays with about 1.3% underruns and the drawn world stepping back about 7
-## times a second (PERF.md, "Latency").
+## 60 with +-30 ms of jitter, about 5 ms (13 before the staleness cover), because in-order (early)
+## packets pull its arrival clock ahead of the average path; it pays with about 1.4% underruns and the
+## drawn world stepping back about 7 times a second (PERF.md, "Latency").
 
 const FIXED := "fixed"         ## roomcode/interpolation: a fixed delay behind each buffer's arrival clock
 const ADAPTIVE := "adaptive"   ## roomcode/interpolation: this clock's adaptive delay, shared
@@ -36,6 +42,7 @@ const WINDOW_S := 4.0        ## seconds of arrivals kept
 const FLOOR := 1.5           ## ticks: the least delay behind the fastest arrivals
 const CEIL := 8.0            ## ticks: the most
 const PCT := 98.0            ## lateness percentile the delay covers
+const STALE_SHARE := 0.01    ## share of time the newest snapshot may be older than `staleness`
 const MARGIN := 0.1          ## ticks on top of it
 const UNDER_TARGET := 0.02   ## share of frames drawn past the newest snapshot that is too many
 const FEEDBACK_S := 2.0      ## seconds of frames per underrun check
@@ -63,6 +70,11 @@ var delay := 3.0
 var bias := 0.0
 ## The measured PCT lateness against the fastest arrivals (ticks).
 var lateness := 0.0
+## How old the newest snapshot was, against the fastest arrivals, for all but STALE_SHARE of the time
+## (ticks); INF until a second of the stream is in.
+var staleness := INF
+## The cover the delay is built on: min(1 + lateness, staleness) (ticks).
+var need := 0.0
 ## Frames counted since the start (render_tick calls while the stream was flowing).
 var frames := 0
 ## Of those, frames drawn past the newest snapshot (extrapolating or holding): underruns.
@@ -70,6 +82,8 @@ var underruns := 0
 
 var _offs := PackedFloat64Array()   # tick - arrival time (ticks), one per tick, newest last
 var _seen := {}                     # ticks already stamped (the first arrival counts)
+var _held_from := PackedFloat64Array()  # per newest tick: its offset (tick - time) when it arrived
+var _held_to := PackedFloat64Array()    # and when the next newer one arrived (it was the newest between)
 var _newest := -1
 var _newest_at := 0.0
 var _stream := -1.0                 # fixed: smoothed stream tick at _stream_at
@@ -107,6 +121,9 @@ func note(tick: int, now: float) -> void:
 				_fb_under += _past_newest
 				_fb_frames += _past_newest
 			_past_newest = 0
+		if _newest >= 0 and tick - _newest <= LIVE_TICKS:
+			_held_from.append(float(_newest) - _newest_at)
+			_held_to.append(float(_newest) - now)
 		if _stream < 0.0:
 			_stream = float(tick)
 		else:
@@ -123,6 +140,9 @@ func note(tick: int, now: float) -> void:
 	var cap := int(WINDOW_S * float(tick_rate))
 	if _offs.size() > cap:
 		_offs = _offs.slice(_offs.size() - cap)
+	if _held_from.size() > cap:
+		_held_from = _held_from.slice(_held_from.size() - cap)
+		_held_to = _held_to.slice(_held_to.size() - cap)
 
 ## Has any snapshot arrived yet?
 func ready() -> bool:
@@ -170,11 +190,15 @@ func _adaptive_tick(now: float, step: float) -> float:
 		var shift := int(SHIFT_S * float(tick_rate))
 		if not is_nan(_anchor) and _offs.size() >= shift * 2 and moved(_offs, shift, SHIFT_MARGIN):
 			_offs = _offs.slice(_offs.size() - shift)
+			_held_from = _held_from.slice(maxi(_held_from.size() - shift, 0))
+			_held_to = _held_to.slice(maxi(_held_to.size() - shift, 0))
 			fast = _fastest()
 			_anchor = fast
 		lateness = late_percentile(_offs, fast, PCT)
+		staleness = stale_quantile(_held_from, _held_to, fast, STALE_SHARE) if _held_from.size() >= tick_rate else INF
+		need = minf(1.0 + lateness, staleness)
 	_anchor = fast if is_nan(_anchor) else move_toward(_anchor, fast, ANCHOR_SLEW * step)
-	var target := clampf(1.0 + lateness + MARGIN + bias, FLOOR, CEIL)
+	var target := clampf(need + MARGIN + bias, FLOOR, CEIL)
 	delay = move_toward(delay, target, (RISE if target > delay else FALL) * step)
 	var rt := maxf(now + _anchor - delay, _last_rt)
 	_last_rt = rt
@@ -233,3 +257,49 @@ static func late_percentile(offs: PackedFloat64Array, fast: float, pct: float) -
 	late.sort()
 	var k := clampi(int(ceilf(pct / 100.0 * float(late.size()))) - 1, 0, late.size() - 1)
 	return late[k]
+
+## Pure: the least age D (ticks behind `fast`) the newest snapshot passed for at most `share` of the
+## time. Entry i is one stretch with the same newest tick: its offset (tick - time) when it arrived,
+## `from[i]`, and when the next newer one arrived, `to[i]`; its age rose from fast - from[i] to
+## fast - to[i] meanwhile. A render `delay` behind `fast` is past the newest snapshot exactly while
+## that age is over the delay. INF when there are no stretches.
+static func stale_quantile(from: PackedFloat64Array, to: PackedFloat64Array, fast: float, share: float) -> float:
+	var n := mini(from.size(), to.size())
+	if n == 0:
+		return INF
+	var lo := PackedFloat64Array()
+	var hi := PackedFloat64Array()
+	lo.resize(n)
+	hi.resize(n)
+	var total := 0.0
+	for i in n:
+		lo[i] = fast - from[i]
+		hi[i] = fast - to[i]
+		total += hi[i] - lo[i]
+	if total <= 0.0:
+		return INF
+	lo.sort()
+	hi.sort()
+	# Walk the ages down from the oldest: `cover` stretches were at least `level` old, and `area` is
+	# the time spent older than `level`. Stop where it reaches share of the total.
+	var want := share * total
+	var area := 0.0
+	var cover := 0
+	var ih := n - 1
+	var il := n - 1
+	var level := hi[ih]
+	while ih >= 0 or il >= 0:
+		var is_end := ih >= 0 and (il < 0 or hi[ih] >= lo[il])
+		var p: float = hi[ih] if is_end else lo[il]
+		var a := float(cover) * (level - p)
+		if cover > 0 and area + a >= want:
+			return level - (want - area) / float(cover)
+		area += a
+		level = p
+		if is_end:
+			cover += 1
+			ih -= 1
+		else:
+			cover -= 1
+			il -= 1
+	return level

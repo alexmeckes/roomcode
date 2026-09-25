@@ -49,7 +49,7 @@ func lines() -> Array:
 		var rc := s.render_clock(1) if not s.is_host else null
 		if not s.is_host and s.interpolation == NetRenderClock.ADAPTIVE:
 			if rc:
-				out.append("render: adaptive, %.2f ticks behind the fastest arrivals (lateness %.2f, bias %.2f)   underruns %.2f%%" % [rc.delay, rc.lateness, rc.bias, rc.underrun_rate() * 100.0])
+				out.append("render: adaptive, %.2f ticks behind the fastest arrivals (lateness %.2f, staleness %.2f, bias %.2f)   underruns %.2f%%" % [rc.delay, rc.lateness, rc.staleness, rc.bias, rc.underrun_rate() * 100.0])
 			else:
 				out.append("render: adaptive, waiting for the host's snapshots")
 		elif not s.is_host:

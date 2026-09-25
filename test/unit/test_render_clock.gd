@@ -85,8 +85,8 @@ func test_quiet_link_settles_near_the_floor() -> void:
 	assert_almost(st["age"], 2.4 + c.delay, 0.6, "drawn age = latency + delay")
 	done()
 
-## +-15 ms of jitter at tick 60 (up to 1.8 ticks late): the delay covers the 98th percentile of the
-## lateness, underruns stay rare, and it does not wander once settled.
+## +-15 ms of jitter at tick 60 (up to 1.8 ticks late): the delay covers it, underruns stay rare, and
+## it does not wander once settled.
 func test_jitter_is_covered() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -96,6 +96,22 @@ func test_jitter_is_covered() -> void:
 	assert_true(st["under_pct"] < 2.0, "underruns under 2%% (%.2f%%)" % st["under_pct"])
 	assert_eq(st["back"], 0, "never backwards")
 	assert_true(_range(st["delays"]) < 0.35, "the delay holds still once settled (range %.2f ticks)" % _range(st["delays"]))
+	done()
+
+## +-30 ms of jitter at tick 60 (up to 3.6 ticks late): packets overtake each other, so a frame
+## rarely finds nothing at or past its tick even when the next snapshot is late. The delay builds on
+## how old the newest snapshot gets (staleness), below 1 tick + the 98th percentile of the lateness,
+## and underruns stay rare.
+func test_reordering_jitter_covers_staleness() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var c := NetRenderClock.new(RATE, 3.0)
+	var st := _run(c, 0.0, 40.0 * RATE, 0.6, _uniform(rng, 1.8), 15.0 * RATE)
+	assert_true(c.staleness < 1.0 + c.lateness - 0.2, "staleness under 1 + lateness (%.2f, %.2f)" % [c.staleness, 1.0 + c.lateness])
+	assert_almost(c.need, c.staleness, 0.0001, "the delay builds on the staleness")
+	assert_true(c.delay < 1.0 + c.lateness + NetRenderClock.MARGIN - 0.2, "delay under the lateness cover (%.2f)" % c.delay)
+	assert_true(st["under_pct"] < 1.0, "underruns under 1%% (%.2f%%)" % st["under_pct"])
+	assert_eq(st["back"], 0, "never backwards")
 	done()
 
 ## Late packets whose successors arrive in time do not starve the render; 2% loss is not an underrun
@@ -244,4 +260,18 @@ func test_percentile_and_moved() -> void:
 	for k in 30:
 		offs.append(-12.0)
 	assert_true(NetRenderClock.moved(offs, 30, 0.5), "30 arrivals 10 ticks late: moved")
+	done()
+
+## stale_quantile: the time share each stretch of one newest tick spends older than the delay.
+func test_stale_quantile() -> void:
+	var from := PackedFloat64Array()
+	var to := PackedFloat64Array()
+	assert_eq(NetRenderClock.stale_quantile(from, to, 0.0, 0.01), INF, "no stretches: INF")
+	for i in 10:
+		from.append(-1.0)   # each newest arrived 1 tick behind the fastest path
+		to.append(-2.0)     # and was the newest for 1 tick: its age went 1 -> 2
+	assert_almost(NetRenderClock.stale_quantile(from, to, 0.0, 0.1), 1.9, 0.0001, "10% of the time older than 1.9 ticks")
+	to[3] = -4.0   # one held 3 ticks (the next one lost): 12 ticks in all, 1.2 of them past 2.8
+	assert_almost(NetRenderClock.stale_quantile(from, to, 0.0, 0.1), 2.8, 0.0001, "the long stretch is the tail")
+	assert_almost(NetRenderClock.stale_quantile(from, to, 1.0, 0.1), 3.8, 0.0001, "ages count from `fast`")
 	done()

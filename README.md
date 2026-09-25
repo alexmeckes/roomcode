@@ -106,8 +106,8 @@ Remote things are drawn slightly in the past so their motion stays smooth. By de
 everything drawn from one peer, and never runs backwards. `"fixed"` opts out: a constant
 `roomcode/interpolation_delay_ticks` (3) behind each object's own arrival clock. At the default tick
 rate of 30, adaptive drew 23 to 43 ms closer on every link measured. The one known tradeoff: at tick
-60 with ±30 ms of jitter it draws 13 ms further back than fixed, in exchange for no backward steps
-(fixed steps back about 7 times a second there). `PERF.md` has the numbers.
+60 with ±30 ms of jitter it draws about 5 ms further back than fixed, in exchange for no backward
+steps (fixed steps back about 7 times a second there). `PERF.md` has the numbers.
 
 5. Game state: a `NetState` child under any node holds replicated key/values. The host (or the
    owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other

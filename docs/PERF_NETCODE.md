@@ -24,15 +24,24 @@ Changes to the default path:
   follows the measured jitter (floor 1.5 ticks) and backs off after underruns. It never runs
   backwards. At the default tick rate of 30 it drew 23 to 43 ms closer than the fixed 3 ticks on
   every link measured, and it removed the drawn world's backward steps (88 a minute at ±30 ms of
-  jitter). The one known tradeoff: at tick 60 with ±30 ms of jitter it draws 13 ms further back than
-  fixed, in exchange for no backward steps (fixed steps back about 7 times a second there, with 1.3%
-  underruns). On quieter links adaptive runs closer to the newest snapshot, so a few more frames
-  are drawn past it (underruns 0.1 to 0.6% against 0.0 to 0.05%, still under 1%). The delay starts
-  at 3 ticks and settles over the first seconds of a session. `roomcode/interpolation_delay_ticks` (default 3) is now where each peer's clock starts,
+  jitter). The one known tradeoff: at tick 60 with ±30 ms of jitter it draws about 5 ms further back
+  than fixed (13 ms before the staleness cover below), in exchange for no backward steps (fixed steps
+  back about 7 times a second there, with 1.4% underruns). On quieter links adaptive runs closer to
+  the newest snapshot, so a few more frames are drawn past it (underruns 0.1 to 0.6% against 0.0 to
+  0.05%, still under 1%). The delay starts at 3 ticks and settles over the first seconds of a
+  session. `roomcode/interpolation_delay_ticks` (default 3) is now where each peer's clock starts,
   and the delay for an entity whose peer's clock has no snapshot yet; under "fixed" it is still the
   delay itself, so a game that tuned it to hold a constant delay should also set "fixed". A
   `NetTransform` with `interpolation_delay_ticks >= 0` keeps its own fixed delay.
   To opt out, set `roomcode/interpolation = "fixed"` (see "Adopting each feature").
+- **The adaptive delay covers staleness when that is smaller** (`NetRenderClock.staleness`). A frame
+  only runs past the data when nothing at or after its tick has arrived. When jitter spans several
+  ticks, packets overtake each other and a later snapshot is usually in before a late one, so
+  "1 tick + the 98th percentile of lateness" covered more than needed. The clock also measures how
+  old the newest snapshot gets for all but 1% of the time and builds the delay on the smaller of
+  the two. At tick 60 with ±30 ms this took 7 ms off the drawn age (93 to 86 ms, i2m 158 to 152)
+  with underruns at 0.2% and no backward steps; the tick 60 and tick 30 ±15 ms rows did not get
+  worse (table below). Cost: a second sort of up to 4 s of arrivals every 15 frames.
 - **Snapshots read rigid bodies from the physics server** (`NetEntity.rigid_state`). A live body's
   node shows the step before until the next physics frame starts, so every host-simulated prop used
   to go out a step late. This change is measured and strictly better (i2m 165 to 146 ms in the default
@@ -103,11 +112,28 @@ newest tick. **Steps back** counts how often the drawn world jumped backwards in
 | 30, ±30 ms | 141 / **118** | 201 / **186** | 0.02% / 0.27% | 88 / **0** |
 
 Agreement within 5 cm stayed at 99.5% or better in every row. Adaptive wins every case at the
-default tick rate of 30. At tick 60 with ±30 ms jitter it draws 13 ms further back than fixed. Fixed
-gets that 13 ms by running ahead on early packets, and pays with 1.3% underruns and about 7 backward
+default tick rate of 30. At tick 60 with ±30 ms jitter it drew 13 ms further back than fixed. Fixed
+gets there by running ahead on early packets, and pays with 1.3% underruns and about 7 backward
 steps a second. Adaptive is the default anyway: no backward steps at every tick rate, and a closer
-picture everywhere else. A game at tick 60 on very jittery links that prefers the 13 ms can set
-"fixed".
+picture everywhere else. The staleness cover (next table) cut that 13 ms to about 5.
+
+### Render clock, staleness cover
+
+Adaptive before (`15cf4b0`) and after, interleaved run by run, 3 runs each, LAG 40, 2% loss, free
+tick mode. The i2m column includes the host's share, which in free mode depends on the phase of the
+host's tick against physics per run (up to a step); the tick 60 ±15 ms row was run again with
+`after_physics`, which removes that.
+
+| Tick, jitter | Age (ms), before / after | Delay (ticks) | i2m (ms), before / after | Underruns | Steps back per min |
+|---|---|---|---|---|---|
+| 60, ±30 ms | 93 / **86** | 5.10 / 4.74 | 158 / **152** | 0.02% / 0.19% | 0 / 0 |
+| 60, ±15 ms | 78 / 78 | 3.44 / 3.39 | 133 / 138 (host share 15 / 21) | 0.13% / 0.18% | 0 / 0 |
+| 60, ±15 ms, after_physics | 81 / **77** | 3.53 / 3.44 | 136 / **130** | 0.19% / 0.23% | 0 / 0 |
+| 30, ±15 ms | 105 / 104 | 2.49 / 2.40 | 166 / 165 | 0.27% / 0.42% | 0 / 0 |
+
+Against fixed in the same session (tick 60, ±30 ms, 3 runs each, interleaved): fixed 79 ms age,
+1.43% underruns, 424 steps back a minute; adaptive 84 ms, 0.27%, none. A game at tick 60 on very
+jittery links that prefers those 5 ms can set "fixed".
 
 With both features on (tick 60, LAG 40), i2m falls from 165 ms to about 131 ms. The `run_all`
 latency scenario measured i2m 132 ms, host share 13.9 ms, step→send 0.6 ms and 0.09% underruns.
@@ -156,7 +182,7 @@ Roomcode.interpolation = NetRenderClock.FIXED  # or roomcode/interpolation = "fi
 ```
 
 Consider it only at tick 60 on links with about ±30 ms of jitter or more, where fixed draws about
-13 ms closer at the cost of the drawn world stepping back several times a second.
+5 ms closer at the cost of the drawn world stepping back several times a second.
 
 **NetInput.** Add exactly one per session and list the actions (bit i is `actions[i]`). Every peer
 must use the same `bit_count` and `axis_actions`:

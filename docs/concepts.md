@@ -36,11 +36,15 @@ step fresher than the node (0.03 ms more per tick for 200 moving bodies).
 **Where proxies are drawn** (`roomcode/interpolation`). `"adaptive"` (the default) draws everything
 from one peer's snapshots at one shared tick, that peer's `NetRenderClock` (`Roomcode.render_tick()`,
 the same value for every caller in a frame): it follows the fastest recent arrivals and stays behind
-them by 1 tick plus the 98th percentile of how late snapshots come, plus 0.1, plus an
-underrun-feedback bias (raised when over 1% of the frames in 2 s were drawn past the newest snapshot;
-decayed only after a hold that doubles each time underruns return), never below 1.5 ticks. It starts
-at `interpolation_delay_ticks` (3), moves at bounded rates, never runs backwards, and re-anchors at
-once when the sender's timeline moves (a host hitch). Custom entities call `sample_drawn()` (or
+them by the smaller of two covers, plus 0.1, plus an underrun-feedback bias, never less than 1.5
+ticks. One cover is 1 tick plus the 98th percentile of how late snapshots come. The other is how old
+the newest snapshot gets for all but 1% of the time: a frame only runs past the data when nothing at
+or after its tick has arrived, and when jitter spans several ticks packets overtake each other, so
+this one is the smaller there (about 0.4 ticks at tick 60 with +-30 ms). The bias rises when over 1%
+of the frames in 2 s were drawn past the newest snapshot and decays only after a hold that doubles
+each time underruns return. The delay starts at `interpolation_delay_ticks` (3), moves at bounded
+rates, never runs backwards, and re-anchors at once when the sender's timeline moves (a host
+hitch). Custom entities call `sample_drawn()` (or
 sample their buffer at `render_tick()`) to line up with the built-in ones; `drawn_tick` and
 `drawn_mode` say what was drawn. `"fixed"` is the opt-out. Snapshot buffers keep their own arrival
 clock: the sender's current tick is estimated as the newest snapshot's tick advanced by wall time
@@ -67,10 +71,10 @@ node read) and 28 ms (`tick_in_physics`) to 14 ms with `after_physics`, and inpu
 165 and 160 ms to 144 ms. The adaptive render clock draws 13-43 ms closer than the fixed delay (at
 tick 30 on any link up to +-30 ms of jitter, at tick 60 on quiet and +-15 ms links), with underruns
 under 1% and no backward steps, which is why it is the default. The one known tradeoff: at tick 60
-with +-30 ms of jitter it draws 13 ms further back than the fixed clock, whose shortcut costs 1.3%
-underruns and the world stepping back 7 times a second. A game that prefers those 13 ms sets
-`roomcode/interpolation = "fixed"` (or `Roomcode.interpolation = NetRenderClock.FIXED` before hosting
-or joining).
+with +-30 ms of jitter it draws about 5 ms further back than the fixed clock (13 ms before the
+staleness cover), whose shortcut costs 1.4% underruns and the world stepping back 7 times a second.
+A game that prefers those 5 ms sets `roomcode/interpolation = "fixed"` (or
+`Roomcode.interpolation = NetRenderClock.FIXED` before hosting or joining).
 
 ## Snapshots
 
