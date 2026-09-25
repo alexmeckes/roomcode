@@ -28,10 +28,10 @@ func _ready() -> void:
 		var bot: Node = preload("res://sample/bodies/bodies_bot.gd").new()
 		bot.name = "Bot"
 		add_child(bot)
-	# Host-simulated physics: ticks right after the physics step they carry, and a render delay that
-	# follows the measured jitter (docs/concepts.md, "Clock"). Set before hosting or joining.
+	# Host-simulated physics: ticks right after the physics step they carry (docs/concepts.md,
+	# "Clock"). Set before hosting or joining. The render delay that follows the measured jitter
+	# (roomcode/interpolation "adaptive") is the default.
 	Roomcode.time.tick_mode = NetTime.AFTER_PHYSICS
-	Roomcode.interpolation = NetRenderClock.ADAPTIVE
 
 	# One NetInput per session: bit i is actions[i].
 	_bind_keys()

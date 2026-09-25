@@ -52,7 +52,8 @@ handshake, and reliable ping/pong so the link always has acknowledgements. After
 in 6/6 runs, 166-167 of 167 snapshots delivered.
 
 Session smoke (two sessions in one process, host moves a NetTransform at 1 m/s, 60 ms lag):
-client lag 0.175 m mean (expected 0.16 m from 60 ms + 100 ms interpolation delay), spread 2.6 cm,
+client lag 0.175 m mean (expected 0.16 m from 60 ms + 100 ms interpolation delay: the fixed delay,
+the default then), spread 2.6 cm,
 RTT estimate 130 ms, clocks within 5 ticks.
 
 ## Latency: ticks after the physics step, adaptive render clock (2026-09-25)
@@ -135,3 +136,9 @@ runs ahead of the average path: 1.3% underruns and 430 backward steps a minute. 
 settles its delay from the measured lateness (5.2 ticks there) and keeps underruns at 0.06%.
 Snapshot reads from the physics server cost 0.10 ms per tick for 200 moving bodies against 0.07 from
 the nodes.
+
+On these numbers adaptive became the default (`roomcode/interpolation`, was "fixed"). The one known
+tradeoff is the tick 60, +-30 ms row: 13 ms more drawn age, in exchange for no backward steps. A game
+that prefers the 13 ms sets `roomcode/interpolation = "fixed"`. With the default, the session smoke
+test (60 ms one way, no jitter, tick 30, one run) measures a client lag of 0.130 m at 1 m/s, against
+0.175 m with the fixed delay in the 2026-09-14 run above.

@@ -33,21 +33,25 @@ carried). In either mode a rigid body's node only shows a step's result from the
 physics frame, so snapshots read a live body from the physics server (`NetEntity.rigid_state`), a
 step fresher than the node (0.03 ms more per tick for 200 moving bodies).
 
-**Where proxies are drawn** (`roomcode/interpolation`). Snapshot buffers keep their own arrival
+**Where proxies are drawn** (`roomcode/interpolation`). `"adaptive"` (the default) draws everything
+from one peer's snapshots at one shared tick, that peer's `NetRenderClock` (`Roomcode.render_tick()`,
+the same value for every caller in a frame): it follows the fastest recent arrivals and stays behind
+them by 1 tick plus the 98th percentile of how late snapshots come, plus 0.1, plus an
+underrun-feedback bias (raised when over 1% of the frames in 2 s were drawn past the newest snapshot;
+decayed only after a hold that doubles each time underruns return), never below 1.5 ticks. It starts
+at `interpolation_delay_ticks` (3), moves at bounded rates, never runs backwards, and re-anchors at
+once when the sender's timeline moves (a host hitch). Custom entities call `sample_drawn()` (or
+sample their buffer at `render_tick()`) to line up with the built-in ones; `drawn_tick` and
+`drawn_mode` say what was drawn. `"fixed"` is the opt-out. Snapshot buffers keep their own arrival
 clock: the sender's current tick is estimated as the newest snapshot's tick advanced by wall time
-since it arrived, so render time does not depend on the RTT estimate. `"fixed"` (the default) draws
-each proxy at its buffer's `stream_tick - interpolation_delay_ticks` (3 ticks, 100 ms at 30 Hz),
-which absorbs jitter and one lost packet. That clock snaps whenever an in-order packet disagrees with
-it by more than a tick, backwards too, and only in-order packets move it, so on a jittery link it
-runs ahead of the average path and the drawn world steps back several times a second. `"adaptive"`
-draws everything from one peer's snapshots at one shared tick, that peer's `NetRenderClock`
-(`Roomcode.render_tick()`, the same value for every caller in a frame): it follows the fastest recent
-arrivals and stays behind them by 1 tick plus the 98th percentile of how late snapshots come, plus
-0.1, plus an underrun-feedback bias (raised when over 1% of the frames in 2 s were drawn past the
-newest snapshot; decayed only after a hold that doubles each time underruns return), never below 1.5
-ticks. It moves at bounded rates, never runs backwards, and re-anchors at once when the sender's
-timeline moves (a host hitch). Custom entities call `sample_drawn()` (or sample their buffer at
-`render_tick()`) to line up with the built-in ones; `drawn_tick` and `drawn_mode` say what was drawn.
+since it arrived, so render time does not depend on the RTT estimate. Fixed draws each proxy at its
+buffer's `stream_tick - interpolation_delay_ticks` (3 ticks, 100 ms at 30 Hz), which absorbs jitter
+and one lost packet. That clock snaps whenever an in-order packet disagrees with it by more than a
+tick, backwards too, and only in-order packets move it, so on a jittery link it runs ahead of the
+average path and the drawn world steps back several times a second. In either mode a
+`NetTransform` whose own `interpolation_delay_ticks` is 0 or more keeps that fixed delay, and an
+entity whose peer's clock has no snapshot yet (a pose set by an event) draws the project's
+`interpolation_delay_ticks` behind its own buffer.
 
 Proxies are placed every rendered frame (`_process`, priority -20, remote players at -21 so props in
 their hands follow) with physics interpolation off on the body: the sample is already the pose for
@@ -62,8 +66,11 @@ has the tables): at tick 60, 40 ms one way, +-15 ms, 2% loss, the host's share f
 node read) and 28 ms (`tick_in_physics`) to 14 ms with `after_physics`, and input to drawn motion from
 165 and 160 ms to 144 ms. The adaptive render clock draws 13-43 ms closer than the fixed delay (at
 tick 30 on any link up to +-30 ms of jitter, at tick 60 on quiet and +-15 ms links), with underruns
-under 1% and no backward steps; at tick 60 with +-30 ms of jitter it draws 13 ms further back than
-the fixed clock, whose shortcut costs 1.3% underruns and the world stepping back 7 times a second.
+under 1% and no backward steps, which is why it is the default. The one known tradeoff: at tick 60
+with +-30 ms of jitter it draws 13 ms further back than the fixed clock, whose shortcut costs 1.3%
+underruns and the world stepping back 7 times a second. A game that prefers those 13 ms sets
+`roomcode/interpolation = "fixed"` (or `Roomcode.interpolation = NetRenderClock.FIXED` before hosting
+or joining).
 
 ## Snapshots
 
@@ -140,7 +147,8 @@ Which one: `NetProp` for props players grab, carry and throw (authority moves to
 thrower, whose view is the truth); `NetBody` for bodies only the host moves (no grab state machine,
 status bytes, the plane encoding); `NetTransform` for a node the host moves without physics (doors,
 platforms). Host-simulated games want `roomcode/tick_mode = "after_physics"` (each tick leaves right
-after the step it carries) and `roomcode/interpolation = "adaptive"`; `sample/bodies/` sets both.
+after the step it carries) and the default `roomcode/interpolation = "adaptive"`; `sample/bodies/`
+sets the tick mode.
 
 In `sample/bodies/` (five balls and a pusher per player, side view, tick 30,
 `test/integration/scenario_bodies.sh`, 40 ms one way, ±10 ms jitter, 2% upload loss) the clients

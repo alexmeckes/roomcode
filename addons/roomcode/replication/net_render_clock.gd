@@ -5,11 +5,11 @@ extends RefCounted
 ## snapshot's tick and arrival time, and hands proxies render_tick() once per frame
 ## (NetSession.render_tick). Pure: the caller passes the time in ticks (seconds x tick_rate), so it
 ## is unit-tested with made-up arrivals (test/unit/test_render_clock.gd).
-## Adaptive (roomcode/interpolation = "adaptive"): render tick = now + anchor - delay. `anchor`
-## follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S: the path
-## with the least delay and no jitter), and `delay` is how far behind that the render runs: 1 tick
-## (the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against the
-## fastest path + MARGIN + `bias`, never below FLOOR. So the delay follows the jitter the link has:
+## Adaptive (roomcode/interpolation = "adaptive", the default): render tick = now + anchor - delay.
+## `anchor` follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S:
+## the path with the least delay and no jitter), and `delay` is how far behind that the render runs:
+## 1 tick (the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against
+## the fastest path + MARGIN + `bias`, never below FLOOR. So the delay follows the jitter the link has:
 ## at the floor on a quiet one, growing on a jittery one until underruns stay rare. Underrun
 ## feedback: when more than half of UNDER_TARGET of the frames in FEEDBACK_S were drawn past the
 ## newest snapshot (while the stream was flowing: frames past a snapshot that turns out to be the
@@ -21,10 +21,13 @@ extends RefCounted
 ## lateness explains, the sender's timeline has moved (a hitch it could not tick through): the anchor
 ## follows at once and the older arrivals are forgotten, so the render holds for the lost ticks once
 ## instead of extrapolating while the old fastest path ages out.
-## Fixed (the default): render tick = the stream's arrival clock (the newest tick advanced by the
-## time since it arrived, smoothed as NetSnapshotBuffer does) - fixed_delay; NetProp, NetPlayer and
-## NetTransform use their own buffers' arrival clocks then, which run within a fraction of a tick of
-## this one.
+## Fixed (roomcode/interpolation = "fixed", the opt-out): render tick = the stream's arrival clock (the
+## newest tick advanced by the time since it arrived, smoothed as NetSnapshotBuffer does) -
+## fixed_delay; NetProp, NetPlayer and NetTransform use their own buffers' arrival clocks then, which
+## run within a fraction of a tick of this one. The one measured case where fixed draws closer: tick
+## 60 with +-30 ms of jitter, 13 ms, because in-order (early) packets pull its arrival clock ahead of
+## the average path; it pays with about 1.3% underruns and the drawn world stepping back about 7
+## times a second (PERF.md, "Latency").
 
 const FIXED := "fixed"         ## roomcode/interpolation: a fixed delay behind each buffer's arrival clock
 const ADAPTIVE := "adaptive"   ## roomcode/interpolation: this clock's adaptive delay, shared
@@ -52,7 +55,7 @@ const LIVE_TICKS := 6        ## a next snapshot more ticks on than this ends a p
 var tick_rate := 30
 ## True: adaptive; false: fixed_delay behind the arrival clock.
 var adaptive := true
-## Fixed mode's delay (ticks), and where the adaptive delay starts.
+## Fixed mode's delay (ticks), and where the adaptive delay starts (roomcode/interpolation_delay_ticks).
 var fixed_delay := 3.0
 ## The current delay (ticks): adaptive, behind the fastest arrivals; fixed, fixed_delay.
 var delay := 3.0

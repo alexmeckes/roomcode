@@ -193,6 +193,47 @@ func test_fixed_mode() -> void:
 	assert_almost(c.delay, 3.0, 0.0, "delay is the fixed one")
 	done()
 
+## roomcode/interpolation unset is "adaptive": a new session draws every entity from a peer at that
+## peer's NetRenderClock, which starts at roomcode/interpolation_delay_ticks (never below FLOOR).
+## "fixed" still selects the old path: each entity draws its own buffer's arrival clock minus
+## interpolation_delay_ticks, and render_delay() is that constant. The clock here has newer ticks
+## (100) than the entity's buffer (10), so the two paths land ~90 ticks apart.
+func test_default_is_adaptive_and_fixed_opts_out() -> void:
+	var key := "roomcode/interpolation"
+	var saved: Variant = ProjectSettings.get_setting(key) if ProjectSettings.has_setting(key) else null
+	var d := float(NetSchema.interpolation_delay_ticks())
+	ProjectSettings.set_setting(key, null)   # erase: the addon's own default
+	assert_eq(NetSchema.interpolation(), NetRenderClock.ADAPTIVE, "unset: adaptive")
+	var a := NetSession.new()
+	assert_eq(a.interpolation, NetRenderClock.ADAPTIVE, "a new session is adaptive")
+	var e := NetEntity.new()
+	e.buffer.push(10.0, Vector3.ZERO, Quaternion.IDENTITY)
+	e.session = a
+	assert_almost(e.render_tick(), 10.0 - d, 0.5, "adaptive, no snapshot at the clock yet: the buffer's arrival clock - delay")
+	var ac := a._render_clock_for(1)
+	assert_true(ac.adaptive, "the session's clock runs adaptive")
+	assert_almost(ac.delay, maxf(d, NetRenderClock.FLOOR), 0.0, "and starts at interpolation_delay_ticks")
+	ac.note(100, a._now_in_ticks())
+	assert_almost(e.render_tick(), 100.0 - ac.delay, 0.5, "adaptive: drawn at the session's render tick")
+	assert_almost(e.render_tick(), a.render_tick(1), 0.0, "the same tick the session hands every entity this frame")
+	assert_almost(a.render_delay(1), ac.delay, 0.0, "render_delay is the clock's")
+
+	ProjectSettings.set_setting(key, NetRenderClock.FIXED)
+	assert_eq(NetSchema.interpolation(), NetRenderClock.FIXED, "\"fixed\" opts out")
+	var f := NetSession.new()
+	assert_eq(f.interpolation, NetRenderClock.FIXED, "a session made then is fixed")
+	var fc := f._render_clock_for(1)
+	assert_true(not fc.adaptive, "its clock runs fixed")
+	fc.note(100, f._now_in_ticks())
+	e.session = f
+	assert_almost(e.render_tick(), e.buffer.stream_tick() - d, 0.05, "fixed: the buffer's own arrival clock - interpolation_delay_ticks")
+	assert_almost(e.render_tick(), 10.0 - d, 0.5, "not the session's clock")
+	assert_almost(f.render_delay(1), d, 0.0, "render_delay is interpolation_delay_ticks")
+
+	ProjectSettings.set_setting(key, saved)
+	e.free(); a.free(); f.free()
+	done()
+
 ## The pure helpers.
 func test_percentile_and_moved() -> void:
 	var offs := PackedFloat64Array()

@@ -47,8 +47,11 @@ func lines() -> Array:
 		out.append("roomcode %s  id=%d  peers=%d  tick=%d   %s%s" % ["HOST" if s.is_host else "CLIENT", s.local_id, s.peers.size(), s.time.tick, s.transport.describe() if s.transport else "", ("  [" + path + "]") if path != "" else ""])
 		out.append("rtt %.0f ms   in %.1f kB/s %.0f pps   out %.1f kB/s %.0f pps" % [s.time.rtt_ms, s.stats["in_bps"] / 1000.0, s.stats["in_pps"], s.stats["out_bps"] / 1000.0, s.stats["out_pps"]])
 		var rc := s.render_clock(1) if not s.is_host else null
-		if rc and s.interpolation == NetRenderClock.ADAPTIVE:
-			out.append("render: adaptive, %.2f ticks behind the fastest arrivals (lateness %.2f, bias %.2f)   underruns %.2f%%" % [rc.delay, rc.lateness, rc.bias, rc.underrun_rate() * 100.0])
+		if not s.is_host and s.interpolation == NetRenderClock.ADAPTIVE:
+			if rc:
+				out.append("render: adaptive, %.2f ticks behind the fastest arrivals (lateness %.2f, bias %.2f)   underruns %.2f%%" % [rc.delay, rc.lateness, rc.bias, rc.underrun_rate() * 100.0])
+			else:
+				out.append("render: adaptive, waiting for the host's snapshots")
 		elif not s.is_host:
 			out.append("render: fixed, %d ticks behind the arrival clock" % NetSchema.interpolation_delay_ticks())
 		if s.transport and s.transport.lag_sim and s.transport.lag_sim.enabled:

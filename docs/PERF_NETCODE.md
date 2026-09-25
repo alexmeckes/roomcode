@@ -1,24 +1,38 @@
 # Netcode performance: tick after physics, adaptive render clock, NetInput, NetBody
 
-This is the `netcode-perf` branch in one page: what changed, what it measured, how a game turns
-each feature on, and how Bonkaboo can move its own netcode into the addon. `PERF.md` (the "Latency"
-section) has the full tables and the method. `docs/concepts.md` ("Clock", "Host-simulated bodies and
-input") has the design, and `docs/api.md` every member.
+This is the `netcode-perf` branch in one page: what changed, what it measured, how a game adopts
+each feature (or opts out of the adaptive render clock, now the default), and how Bonkaboo can move
+its own netcode into the addon. `PERF.md` (the "Latency" section) has the full tables and the
+method. `docs/concepts.md` ("Clock", "Host-simulated bodies and input") has the design, and
+`docs/api.md` every member.
 
 ## What changed
 
-Opt-in features (a game that does nothing keeps today's behaviour):
+Opt-in features (a game that does nothing does not get them):
 
 | Feature | Turn it on with | What it does |
 |---|---|---|
 | Tick after physics | `roomcode/tick_mode = "after_physics"` | Each network tick goes out within about 1 ms of the physics step it carries, instead of 0 to 1 step later. Needs the physics rate to be a whole multiple of `tick_rate` (60/60, 60/30), otherwise it falls back to "free" with a warning. |
-| Adaptive render clock | `roomcode/interpolation = "adaptive"` | One render tick per sending peer, shared by every entity drawn from it. The delay follows the measured jitter (floor 1.5 ticks) and backs off after underruns. It never runs backwards. |
 | NetInput | a `NetInput` node under the session | Clients' buttons and axes go to the host on the unreliable snapshot channel. Each packet carries the last 4 states, so a tap inside lost packets still arrives as a press. It sends at once on a change and every 100 ms otherwise. |
 | NetBody | a `NetBody` under a RigidBody3D | A body only the host simulates, drawn by clients at the shared render tick. Status bytes (a tint, a flag) change on the drawn frame where the motion does. A quiet body sends only keyframes. Late joiners get a reliable `BODY_SYNC`. |
 | Plane encoding | `NetBody.plane`, `NetTransform.plane` | A body locked to a plane sends 12 bytes of state instead of 25 (a NetTransform sends 10 instead of 19). |
 
 Changes to the default path:
 
+- **The adaptive render clock is the default** (`roomcode/interpolation = "adaptive"`, was
+  `"fixed"`). One render tick per sending peer, shared by every entity drawn from it. The delay
+  follows the measured jitter (floor 1.5 ticks) and backs off after underruns. It never runs
+  backwards. At the default tick rate of 30 it drew 23 to 43 ms closer than the fixed 3 ticks on
+  every link measured, and it removed the drawn world's backward steps (88 a minute at ±30 ms of
+  jitter). The one known tradeoff: at tick 60 with ±30 ms of jitter it draws 13 ms further back than
+  fixed, in exchange for no backward steps (fixed steps back about 7 times a second there, with 1.3%
+  underruns). On quieter links adaptive runs closer to the newest snapshot, so a few more frames
+  are drawn past it (underruns 0.1 to 0.6% against 0.0 to 0.05%, still under 1%). The delay starts
+  at 3 ticks and settles over the first seconds of a session. `roomcode/interpolation_delay_ticks` (default 3) is now where each peer's clock starts,
+  and the delay for an entity whose peer's clock has no snapshot yet; under "fixed" it is still the
+  delay itself, so a game that tuned it to hold a constant delay should also set "fixed". A
+  `NetTransform` with `interpolation_delay_ticks >= 0` keeps its own fixed delay.
+  To opt out, set `roomcode/interpolation = "fixed"` (see "Adopting each feature").
 - **Snapshots read rigid bodies from the physics server** (`NetEntity.rigid_state`). A live body's
   node shows the step before until the next physics frame starts, so every host-simulated prop used
   to go out a step late. This change is measured and strictly better (i2m 165 to 146 ms in the default
@@ -32,9 +46,10 @@ Changes to the default path:
 - **The lag simulator** sends packets that have no delay to add at once. This affects the test
   harness only.
 
-Everything else keeps its behaviour: the fixed render delay, the free clock, `NetTransform` without
-a plane, and `NetSnapshotBuffer.push` (its new `replace` argument defaults to false). The sample
-game's project settings did not change. `sample/bodies` opts in from its own code.
+Everything else keeps its behaviour: the free clock, `NetTransform` without a plane, and
+`NetSnapshotBuffer.push` (its new `replace` argument defaults to false). The sample game's project
+settings did not change, so it now draws with the adaptive clock. `sample/bodies` sets the tick mode
+from its own code.
 
 **Wire:** `NetSchema.PROTOCOL_VERSION` is now 7. The additions are the `INPUT` packet (41),
 `BODY_SYNC` (37), `Kind.BODY` and the 2D states. The latency features did not change the wire. Every
@@ -90,7 +105,9 @@ newest tick. **Steps back** counts how often the drawn world jumped backwards in
 Agreement within 5 cm stayed at 99.5% or better in every row. Adaptive wins every case at the
 default tick rate of 30. At tick 60 with ±30 ms jitter it draws 13 ms further back than fixed. Fixed
 gets that 13 ms by running ahead on early packets, and pays with 1.3% underruns and about 7 backward
-steps a second. Adaptive stays opt-in for that reason; making it the default is the owner's call.
+steps a second. Adaptive is the default anyway: no backward steps at every tick rate, and a closer
+picture everywhere else. A game at tick 60 on very jittery links that prefers the 13 ms can set
+"fixed".
 
 With both features on (tick 60, LAG 40), i2m falls from 165 ms to about 131 ms. The `run_all`
 latency scenario measured i2m 132 ms, host share 13.9 ms, step→send 0.6 ms and 0.09% underruns.
@@ -124,17 +141,22 @@ Keep `physics/common/physics_ticks_per_second` a whole multiple of `roomcode/tic
 entities that write a `RigidBody3D` in `write_snapshot` should read `NetEntity.rigid_state(rb)`
 rather than the node.
 
-**Adaptive render clock.** Set the project setting, or set it in code before hosting or joining:
+**Adaptive render clock.** On by default: nothing to set. NetProp, NetPlayer, NetTransform and
+NetBody follow it automatically. A custom entity samples with `sample_drawn()` and reads
+`drawn_tick`. Effects that are not entities, such as a trail or a particle burst timed to a host
+tick, use `Roomcode.render_tick(from_peer)`, which returns the same value for every caller in a
+frame. `roomcode/interpolation_delay_ticks` sets the starting delay. A `NetTransform` with
+`interpolation_delay_ticks >= 0` keeps its own fixed delay.
+
+To opt out (the old fixed delay of `interpolation_delay_ticks` behind each buffer's arrival clock),
+set the project setting, or set it in code before hosting or joining:
 
 ```gdscript
-Roomcode.interpolation = NetRenderClock.ADAPTIVE  # or roomcode/interpolation = "adaptive"
+Roomcode.interpolation = NetRenderClock.FIXED  # or roomcode/interpolation = "fixed"
 ```
 
-NetProp, NetPlayer, NetTransform and NetBody follow it automatically. A custom entity samples with
-`sample_drawn()` and reads `drawn_tick`. Effects that are not entities, such as a trail or a
-particle burst timed to a host tick, use `Roomcode.render_tick(from_peer)`, which returns the same
-value for every caller in a frame. `roomcode/interpolation_delay_ticks` sets the starting delay. A
-`NetTransform` with `interpolation_delay_ticks >= 0` keeps its own fixed delay.
+Consider it only at tick 60 on links with about ±30 ms of jitter or more, where fixed draws about
+13 ms closer at the cost of the drawn world stepping back several times a second.
 
 **NetInput.** Add exactly one per session and list the actions (bit i is `actions[i]`). Every peer
 must use the same `bit_count` and `axis_actions`:
@@ -163,7 +185,8 @@ func read_status(r: NetPacketReader) -> Variant: return r.get_u8()  # clients
 func apply_status(s: Variant) -> void: slot = int(s)                # clients, at the drawn tick
 ```
 
-Use NetBody with `tick_mode` "after_physics" and adaptive interpolation (see `sample/bodies/`). Keep
+Use NetBody with `tick_mode` "after_physics" and the default adaptive interpolation (see
+`sample/bodies/`). Keep
 NetProp for props that players grab and throw.
 
 ## Bonkaboo migration
@@ -175,7 +198,7 @@ protocol 7, so every build in a room has to update together. Bonkaboo's own pack
 | Bonkaboo file | Replaced by | Notes |
 |---|---|---|
 | `game/net/tick_lock.gd` (TickLock) | `roomcode/tick_mode = "after_physics"` | Delete the node. `NetTime.in_physics_mode()` still exists and now means after_physics. |
-| `game/net/render_clock.gd` (RenderClock) | `roomcode/interpolation = "adaptive"`, `Roomcode.render_tick()`, `NetEntity.sample_drawn()` | The same algorithm and constants. Set `roomcode/interpolation_delay_ticks = 2` to keep RenderClock's starting delay of 2. The HUD shows delay and underruns from `Roomcode.render_clock(1)`. |
+| `game/net/render_clock.gd` (RenderClock) | The default `roomcode/interpolation = "adaptive"`, `Roomcode.render_tick()`, `NetEntity.sample_drawn()` | The same algorithm and constants. Set `roomcode/interpolation_delay_ticks = 2` to keep RenderClock's starting delay of 2. The HUD shows delay and underruns from `Roomcode.render_clock(1)`. |
 | `game/net/host_body.gd` (HostBody) | `NetBody` | Its physics-frame ring and `frame_for_tick` are no longer needed, because `rigid_state` reads the latest step. `write_status` / `read_status` / `apply_status` keep their names. Renamed members: `render_tick` is now `drawn_tick`, `render_mode` is `drawn_mode`, `render_velocity` is `drawn_velocity`, and `sent_pos` / `sent_lin` are `sent_state[0]` / `sent_state[2]`. `has_pose()` becomes `drawn_tick >= 0`. Set `plane = NetPlane.XY` to cut ball states to 12 bytes; the balls must turn only about Z from their scene rotation. `rest_when_still` has no equivalent, because NetBody always goes quiet after `REST_TICKS`. Late joiners get `BODY_SYNC`. |
 | `game/net/input_link.gd` (InputLink) | `NetInput` | Set `actions` in `Proto.IN_*` bit order, `bit_count = 8`, and keep `history = 4`. Renamed signals: `local_bits_changed` is `local_changed` and `bits_changed` is `input_changed`. Renamed method: `sample_local()` is `sample_bits()`. `bits`, `held`, `consume_press`, `set_bits`, `override_bits`, `enabled` and `extra_delay_ms` keep their names. `harness/ab_delay.gd` can drive `NetInput.extra_delay_ms` directly. `Proto.PKT_INPUT` can be retired. |
 
@@ -191,5 +214,6 @@ are game-level code.
 - **NetBody:** when a session ends, it clears its buffer, status ring and host rest tracking. A body
   that outlives a session would otherwise keep the old host's ticks and drop the new host's lower
   ones. A body whose scene is being despawned sends no `BODY_SYNC` to a joiner in the same frame.
-- **Defaults:** checked against `main`. The only default-path changes are the two listed at the top.
+- **Defaults:** checked against `main`. The default-path changes are the ones listed under "Changes
+  to the default path" at the top (the adaptive render clock became the default after this pass).
   `PROTOCOL_VERSION` 6 to 7 is correct for the wire additions.

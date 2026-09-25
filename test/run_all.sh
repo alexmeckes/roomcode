@@ -20,8 +20,9 @@ step "minimal sample smoke"  test/integration/minimal_smoke.sh
 for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit bodies; do
   step "scenario $s" sh -c "test/integration/scenario_$s.sh 2>&1 | grep -q '^PASS'"
 done
-# The latency probe with the opt-in modes (the other scenarios run the defaults).
-step "scenario latency (after_physics, adaptive)" sh -c "TICK_MODE=after_physics INTERP=adaptive test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
+# The latency probe with the opt-in tick mode (every scenario, this one too, draws with the default
+# adaptive render clock; test/integration/render_clock.gd compares it with "fixed").
+step "scenario latency (after_physics)" sh -c "TICK_MODE=after_physics test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
 echo "$results"
 echo
 [ $fail -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED (logs in test/out/)"

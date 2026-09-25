@@ -106,9 +106,9 @@ func stream_source() -> int:
 		return 1
 	return owner_peer
 
-## The tick to draw this entity at now. With NetSession.interpolation "adaptive", the session's
-## render tick for stream_source() (the same for every entity drawn from that peer this frame);
-## otherwise, or before that clock has a snapshot, the buffer's own arrival clock minus
+## The tick to draw this entity at now. With NetSession.interpolation "adaptive" (the default), the
+## session's render tick for stream_source() (the same for every entity drawn from that peer this
+## frame); with "fixed", or before that clock has a snapshot, the buffer's own arrival clock minus
 ## roomcode/interpolation_delay_ticks.
 func render_tick() -> float:
 	if session and session.interpolation == NetRenderClock.ADAPTIVE:

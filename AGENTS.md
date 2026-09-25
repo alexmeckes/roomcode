@@ -79,7 +79,7 @@ second machine for `scenario_crossnet.sh`.
 11. **A live RigidBody3D's node is a physics step old outside physics frames** (the engine copies step
     results in at the start of the next one). Snapshot writers read `NetEntity.rigid_state(rb)`, and
     proxies sample through `sample_drawn()` / `render_tick()` so every entity drawn from one peer shows
-    the same tick (`roomcode/interpolation = "adaptive"` shares it).
+    the same tick (the default `roomcode/interpolation = "adaptive"` shares it; "fixed" opts out).
 
 ## Conventions
 

@@ -101,6 +101,14 @@ Roomcode.host(NetENetTransport.new(), {"port": 47000})      # or Roomcode.join(N
 put `NetBody` under the `RigidBody3D` and read clients' buttons on the host from `NetInput`;
 `sample/bodies/` is a side-view example whose bodies travel in 12 bytes each.
 
+Remote things are drawn slightly in the past so their motion stays smooth. By default
+(`roomcode/interpolation = "adaptive"`) that delay follows each link's measured jitter, is shared by
+everything drawn from one peer, and never runs backwards. `"fixed"` opts out: a constant
+`roomcode/interpolation_delay_ticks` (3) behind each object's own arrival clock. At the default tick
+rate of 30, adaptive drew 23 to 43 ms closer on every link measured. The one known tradeoff: at tick
+60 with ±30 ms of jitter it draws 13 ms further back than fixed, in exchange for no backward steps
+(fixed steps back about 7 times a second there). `PERF.md` has the numbers.
+
 5. Game state: a `NetState` child under any node holds replicated key/values. The host (or the
    owner, with `owner_authority`) calls `set_value`; everyone gets `changed(key, value, old)`; other
    peers' `set_value` becomes a request the host's `validate` callback can refuse. List parent

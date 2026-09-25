@@ -4,9 +4,10 @@ extends NetSessionEntities
 ## the byte cap, and the render clocks (one NetRenderClock per peer whose snapshots arrive here).
 
 ## How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before
-## host() or join()). "fixed": each proxy draws its buffer's arrival clock minus
-## roomcode/interpolation_delay_ticks. "adaptive": everything drawn from one peer's snapshots draws
-## that peer's NetRenderClock tick, whose delay follows the measured arrival jitter.
+## host() or join()). "adaptive" (the default): everything drawn from one peer's snapshots draws that
+## peer's NetRenderClock tick, whose delay follows the measured arrival jitter and never runs
+## backwards. "fixed" (the opt-out): each proxy draws its buffer's arrival clock minus
+## roomcode/interpolation_delay_ticks.
 var interpolation: String = NetSchema.interpolation()
 var _render_clocks := {}   # sending peer -> NetRenderClock
 var _render_cache := {}    # sending peer -> [frame key, render tick]

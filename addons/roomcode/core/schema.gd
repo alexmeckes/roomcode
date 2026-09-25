@@ -97,17 +97,22 @@ static func tick_mode() -> String:
 static func tick_in_physics() -> bool:
 	return tick_mode() == "after_physics"
 
-## Project setting roomcode/interpolation_delay_ticks (default 3): the fixed render delay, and where
-## the adaptive one starts.
+## Project setting roomcode/interpolation_delay_ticks (default 3). With roomcode/interpolation
+## "adaptive" (the default): the delay each peer's render clock starts at (never below
+## NetRenderClock.FLOOR) before it moves, at a bounded rate, to what the measured jitter needs, and the
+## delay an entity draws at behind its own buffer while no snapshot from its peer has reached that
+## clock yet (a pose set by an event). With "fixed": the render delay itself. Either way, a
+## NetTransform whose own interpolation_delay_ticks is >= 0 keeps that fixed delay instead.
 static func interpolation_delay_ticks() -> int:
 	return int(ProjectSettings.get_setting("roomcode/interpolation_delay_ticks", 3))
 
-## Project setting roomcode/interpolation: "fixed" (the default) or "adaptive"; see NetRenderClock.
+## Project setting roomcode/interpolation: "adaptive" (the default) or "fixed"; see NetRenderClock.
+## "fixed" is the opt-out: a constant interpolation_delay_ticks behind each buffer's arrival clock.
 static func interpolation() -> String:
-	var m := String(ProjectSettings.get_setting("roomcode/interpolation", "fixed"))
+	var m := String(ProjectSettings.get_setting("roomcode/interpolation", "adaptive"))
 	if m != "fixed" and m != "adaptive":
-		push_error("roomcode: roomcode/interpolation is \"%s\"; use \"fixed\" or \"adaptive\" (using fixed)" % m)
-		return "fixed"
+		push_error("roomcode: roomcode/interpolation is \"%s\"; use \"adaptive\" or \"fixed\" (using adaptive)" % m)
+		return "adaptive"
 	return m
 
 ## Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).

@@ -70,7 +70,7 @@ Subclasses decide what they write into snapshots and how they consume them.
 - `read_spawn_state(_r: NetPacketReader) -> void` — Counterpart of write_spawn_state on the receiving peer.
 - `static rigid_state(rb: RigidBody3D) -> Array` — [position, rotation, linear velocity, angular velocity] of a rigid body after its latest physics step. Outside a physics frame a live body's node still shows the step before (the engine copies step results into the nodes at the start of the next physics frame), so a snapshot written in _process from the node carries state a step old; the physics server already has the step's result. A frozen body is moved through its node, so it is read from there, and so is every body when physics runs on its own thread (physics/3d/run_on_separate_thread: a server read would wait for it).
 - `stream_source() -> int` — The peer whose snapshots fill this entity's buffer: the host (1) on a client; on the host, the owner (NetProp: the releaser whose throw it replays).
-- `render_tick() -> float` — The tick to draw this entity at now. With NetSession.interpolation "adaptive", the session's render tick for stream_source() (the same for every entity drawn from that peer this frame); otherwise, or before that clock has a snapshot, the buffer's own arrival clock minus roomcode/interpolation_delay_ticks.
+- `render_tick() -> float` — The tick to draw this entity at now. With NetSession.interpolation "adaptive" (the default), the session's render tick for stream_source() (the same for every entity drawn from that peer this frame); with "fixed", or before that clock has a snapshot, the buffer's own arrival clock minus roomcode/interpolation_delay_ticks.
 - `sample_drawn() -> Dictionary` — Sample the buffer at render_tick() and remember drawn_tick and drawn_mode: what NetProp, NetPlayer and NetTransform place their proxies with, and what a custom entity should use. Returns {pos, rot, lin, ang, mode}, or {} while the buffer is empty.
 - `is_drawn_as_proxy() -> bool` — True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and NetTransform place proxies every rendered frame, in _process (priority -20, before game code), at the pose their buffer gives for that frame's render tick, with the body's physics interpolation off: the snapshot interpolation is already smooth at the frame's own time, and the engine's interpolation on top drew the body up to a physics step (a rigid proxy: a network tick) behind it. Leaving proxy mode restores the body's own interpolation mode and resets it.
 
@@ -324,8 +324,8 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static tick_rate() -> int`
 - `static tick_mode() -> String` — Project setting roomcode/tick_mode: "free" (the default) or "after_physics"; see NetTime. Unset, the deprecated roomcode/tick_in_physics = true still selects "after_physics" (with a warning).
 - `static tick_in_physics() -> bool` — Deprecated: tick_mode() is "after_physics".
-- `static interpolation_delay_ticks() -> int` — Project setting roomcode/interpolation_delay_ticks (default 3): the fixed render delay, and where the adaptive one starts.
-- `static interpolation() -> String` — Project setting roomcode/interpolation: "fixed" (the default) or "adaptive"; see NetRenderClock.
+- `static interpolation_delay_ticks() -> int` — Project setting roomcode/interpolation_delay_ticks (default 3). With roomcode/interpolation "adaptive" (the default): the delay each peer's render clock starts at (never below NetRenderClock.FLOOR) before it moves, at a bounded rate, to what the measured jitter needs, and the delay an entity draws at behind its own buffer while no snapshot from its peer has reached that clock yet (a pose set by an event). With "fixed": the render delay itself. Either way, a NetTransform whose own interpolation_delay_ticks is >= 0 keeps that fixed delay instead.
+- `static interpolation() -> String` — Project setting roomcode/interpolation: "adaptive" (the default) or "fixed"; see NetRenderClock. "fixed" is the opt-out: a constant interpolation_delay_ticks behind each buffer's arrival clock.
 - `static signal_url() -> String` — Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
 - `static app_key() -> String` — App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
 - `static snapshot_byte_cap() -> int`
@@ -435,9 +435,10 @@ Host: switch every peer to levels[index]. Peers load, report ready, then level_r
 Layer 4 of NetSession: the per-tick snapshot exchange with the per-peer priority accumulator and
 the byte cap, and the render clocks (one NetRenderClock per peer whose snapshots arrive here).
 How proxies pick the tick they are drawn at (roomcode/interpolation at creation; set it before
-host() or join()). "fixed": each proxy draws its buffer's arrival clock minus
-roomcode/interpolation_delay_ticks. "adaptive": everything drawn from one peer's snapshots draws
-that peer's NetRenderClock tick, whose delay follows the measured arrival jitter.
+host() or join()). "adaptive" (the default): everything drawn from one peer's snapshots draws that
+peer's NetRenderClock tick, whose delay follows the measured arrival jitter and never runs
+backwards. "fixed" (the opt-out): each proxy draws its buffer's arrival clock minus
+roomcode/interpolation_delay_ticks.
 
 **Methods**
 
@@ -804,11 +805,11 @@ from it, so every proxy shows the same moment. NetSession keeps one per sending 
 snapshot's tick and arrival time, and hands proxies render_tick() once per frame
 (NetSession.render_tick). Pure: the caller passes the time in ticks (seconds x tick_rate), so it
 is unit-tested with made-up arrivals (test/unit/test_render_clock.gd).
-Adaptive (roomcode/interpolation = "adaptive"): render tick = now + anchor - delay. `anchor`
-follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S: the path
-with the least delay and no jitter), and `delay` is how far behind that the render runs: 1 tick
-(the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against the
-fastest path + MARGIN + `bias`, never below FLOOR. So the delay follows the jitter the link has:
+Adaptive (roomcode/interpolation = "adaptive", the default): render tick = now + anchor - delay.
+`anchor` follows the fastest recent arrivals (the largest tick - arrival over the last WINDOW_S:
+the path with the least delay and no jitter), and `delay` is how far behind that the render runs:
+1 tick (the gap to the next snapshot) + the PCT percentile of how late snapshots arrive against
+the fastest path + MARGIN + `bias`, never below FLOOR. So the delay follows the jitter the link has:
 at the floor on a quiet one, growing on a jittery one until underruns stay rare. Underrun
 feedback: when more than half of UNDER_TARGET of the frames in FEEDBACK_S were drawn past the
 newest snapshot (while the stream was flowing: frames past a snapshot that turns out to be the
@@ -820,16 +821,19 @@ to the slow anchor: when even the fastest of the last SHIFT_S of arrivals is lat
 lateness explains, the sender's timeline has moved (a hitch it could not tick through): the anchor
 follows at once and the older arrivals are forgotten, so the render holds for the lost ticks once
 instead of extrapolating while the old fastest path ages out.
-Fixed (the default): render tick = the stream's arrival clock (the newest tick advanced by the
-time since it arrived, smoothed as NetSnapshotBuffer does) - fixed_delay; NetProp, NetPlayer and
-NetTransform use their own buffers' arrival clocks then, which run within a fraction of a tick of
-this one.
+Fixed (roomcode/interpolation = "fixed", the opt-out): render tick = the stream's arrival clock (the
+newest tick advanced by the time since it arrived, smoothed as NetSnapshotBuffer does) -
+fixed_delay; NetProp, NetPlayer and NetTransform use their own buffers' arrival clocks then, which
+run within a fraction of a tick of this one. The one measured case where fixed draws closer: tick
+60 with +-30 ms of jitter, 13 ms, because in-order (early) packets pull its arrival clock ahead of
+the average path; it pays with about 1.3% underruns and the drawn world stepping back about 7
+times a second (PERF.md, "Latency").
 
 **Properties**
 
 - `tick_rate` = `30` — Ticks per second of the stream (the windows are in seconds).
 - `adaptive` = `true` — True: adaptive; false: fixed_delay behind the arrival clock.
-- `fixed_delay` = `3.0` — Fixed mode's delay (ticks), and where the adaptive delay starts.
+- `fixed_delay` = `3.0` — Fixed mode's delay (ticks), and where the adaptive delay starts (roomcode/interpolation_delay_ticks).
 - `delay` = `3.0` — The current delay (ticks): adaptive, behind the fastest arrivals; fixed, fixed_delay.
 - `bias` = `0.0` — Underrun feedback on top of the jitter estimate (ticks).
 - `lateness` = `0.0` — The measured PCT lateness against the fastest arrivals (ticks).

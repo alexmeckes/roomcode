@@ -33,7 +33,8 @@ extends NetEntity
 ## body must only turn about the normal from its scene rotation.
 ## Tick mode: with roomcode/tick_mode "after_physics" every snapshot carries exactly the physics steps
 ## since the last one; on the free clock a tick can repeat or skip a step (judder on a fast body). The
-## render clock: NetSession.interpolation "adaptive" draws every body at one shared render tick.
+## render clock: NetSession.interpolation "adaptive" (the default) draws every body at one shared
+## render tick.
 
 ## A body the entity replicates when it is not the parent, relative to this node.
 @export var rigid_path: NodePath
