@@ -13,38 +13,57 @@ One transfer mode per channel so the same layout maps onto WebRTC data channels 
 
 ## Clock
 
-`NetTime` ticks at 30 Hz independent of physics. The host is the reference. Clients ping every
-0.5 s; a pong carries the host's tick, and the client snaps or time-dilates onto it. Snapshot
-buffers keep their own arrival clock: the sender's current tick is estimated as the newest
-snapshot's tick advanced by wall time since it arrived, so render time does not depend on the RTT
-estimate. By default (`roomcode/interpolation = "fixed"`) proxies render at `stream_tick - 3 ticks`
-(100 ms), which absorbs jitter and one lost packet at 30 Hz. That clock snaps whenever a packet
-disagrees with it by more than a tick, backwards too, so on a jittery link the drawn world steps back
-now and then. `"adaptive"` draws everything from one peer's snapshots at one shared tick, that peer's
-`NetRenderClock` (`Roomcode.render_tick()`): it follows the fastest recent arrivals and stays behind
-them by 1 tick plus the 98th percentile of how late snapshots come, plus underrun feedback, never
-below 1.5 ticks; it moves at bounded rates and never runs backwards. Custom entities call
-`sample_drawn()` (or sample their buffer at `render_tick()`) to line up with the built-in ones. Proxies
-are placed every rendered frame (`_process`, priority -20, remote players at
--21 so props in their hands follow) with physics interpolation off on the body: the sample is
-already the pose for that frame, and the engine's interpolation on top drew a proxy placed in
-`_physics_process` up to a physics step behind, a frozen rigid proxy up to a network tick. The
-host's own simulation, its copies of remote players (walked with `move_and_slide` so they push
-props) and a client's own held or thrown prop stay in `_physics_process` with interpolation on.
+`NetTime` ticks at `roomcode/tick_rate` (30 Hz by default). The host is the reference. Clients ping
+every 0.5 s; a pong carries the host's `tick_float()`, and the client snaps or time-dilates onto it.
 
-Opt-in, `roomcode/tick_mode = "after_physics"` with the physics rate a whole multiple of
-`tick_rate`: every tick carries the physics step that completes it and goes out as soon as that
-step's results can be read, first thing in the render frame's `_process` after the step, or at the
-start of the next step (the `physics_frame` signal, before any `_physics_process`) when the frame runs
-another one. On its own clock a host tick lands 0 to 1 step after the step it carries, a phase fixed
-for the run, and uneven frames carry two ticks per step or none (judder). A rigid body's node only
-shows a step's result from the start of the next physics frame, so snapshots read a live body from
-the physics server (`NetEntity.rigid_state`), in either mode. A client cannot stretch a physics step,
-so its time dilation builds up as a fraction of a tick and becomes an added tick (two at once, when
-behind) or a skipped one (none, when ahead): at most one per 20 ticks at the 5% cap, none once
-aligned. `tick_float()` adds the steps since the tick's step and the elapsed fraction of the current
-one. The older `roomcode/tick_in_physics = true` selects this mode (deprecated: it used to tick at the
-start of the next physics frame, a whole step after the state it carried).
+**When a tick goes out** (`roomcode/tick_mode`). `"free"` (the default) runs the tick on its own clock
+in `_process`, independent of physics: on the host a tick lands 0 to 1 physics step after the step
+whose state it carries, a phase fixed for the run, and uneven frames carry two ticks per step or
+none (judder). `"after_physics"` needs the physics rate to be a whole multiple of `tick_rate` (60/60,
+60/30): every tick carries the physics step that completes it and goes out as soon as that step's
+results can be read, first thing in the render frame's `_process` after the step, or at the start of
+the next step (the `physics_frame` signal, before any `_physics_process`) when the frame runs another
+one; no ring of past states is needed and no tick waits for a later step. A client cannot stretch a
+physics step, so its time dilation builds up as a fraction of a tick and becomes an added tick (two
+at once, when behind) or a skipped one (none, when ahead): at most one per 20 ticks at the 5% cap,
+none once aligned. `tick_float()` counts the steps since the tick's step plus the elapsed fraction of
+the current one and never steps back. The older `roomcode/tick_in_physics = true` selects this mode
+(deprecated: it ticked at the start of the next physics frame, a whole step after the state it
+carried). In either mode a rigid body's node only shows a step's result from the start of the next
+physics frame, so snapshots read a live body from the physics server (`NetEntity.rigid_state`), a
+step fresher than the node (0.03 ms more per tick for 200 moving bodies).
+
+**Where proxies are drawn** (`roomcode/interpolation`). Snapshot buffers keep their own arrival
+clock: the sender's current tick is estimated as the newest snapshot's tick advanced by wall time
+since it arrived, so render time does not depend on the RTT estimate. `"fixed"` (the default) draws
+each proxy at its buffer's `stream_tick - interpolation_delay_ticks` (3 ticks, 100 ms at 30 Hz),
+which absorbs jitter and one lost packet. That clock snaps whenever an in-order packet disagrees with
+it by more than a tick, backwards too, and only in-order packets move it, so on a jittery link it
+runs ahead of the average path and the drawn world steps back several times a second. `"adaptive"`
+draws everything from one peer's snapshots at one shared tick, that peer's `NetRenderClock`
+(`Roomcode.render_tick()`, the same value for every caller in a frame): it follows the fastest recent
+arrivals and stays behind them by 1 tick plus the 98th percentile of how late snapshots come, plus
+0.1, plus an underrun-feedback bias (raised when over 1% of the frames in 2 s were drawn past the
+newest snapshot; decayed only after a hold that doubles each time underruns return), never below 1.5
+ticks. It moves at bounded rates, never runs backwards, and re-anchors at once when the sender's
+timeline moves (a host hitch). Custom entities call `sample_drawn()` (or sample their buffer at
+`render_tick()`) to line up with the built-in ones; `drawn_tick` and `drawn_mode` say what was drawn.
+
+Proxies are placed every rendered frame (`_process`, priority -20, remote players at -21 so props in
+their hands follow) with physics interpolation off on the body: the sample is already the pose for
+that frame, and the engine's interpolation on top drew a proxy placed in `_physics_process` up to a
+physics step behind, a frozen rigid proxy up to a network tick. The host's own simulation, its
+copies of remote players (walked with `move_and_slide` so they push props, at the render tick of
+that client's uploads) and a client's own held or thrown prop stay in `_physics_process` with
+interpolation on.
+
+Measured with `test/integration/scenario_latency.sh` (input to drawn motion, pooled runs; `PERF.md`
+has the tables): at tick 60, 40 ms one way, +-15 ms, 2% loss, the host's share fell from 35 ms (free,
+node read) and 28 ms (`tick_in_physics`) to 14 ms with `after_physics`, and input to drawn motion from
+165 and 160 ms to 144 ms. The adaptive render clock draws 13-43 ms closer than the fixed delay (at
+tick 30 on any link up to +-30 ms of jitter, at tick 60 on quiet and +-15 ms links), with underruns
+under 1% and no backward steps; at tick 60 with +-30 ms of jitter it draws 13 ms further back than
+the fixed clock, whose shortcut costs 1.3% underruns and the world stepping back 7 times a second.
 
 ## Snapshots
 

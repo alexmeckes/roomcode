@@ -670,9 +670,9 @@ this one.
 - `FEEDBACK_S` = `2.0` — seconds of frames per underrun check
 - `BIAS_STEP` = `0.25` — ticks added when a check sees over half of UNDER_TARGET
 - `BIAS_DECAY` = `0.05` — ticks taken off when a check sees under a tenth of it (after the hold)
-- `BIAS_MAX` = `3.0`
+- `BIAS_MAX` = `3.0` — ticks: the most the feedback adds
 - `HOLD_S` = `10.0` — seconds without decay after a raise; doubles when underruns return after a decay
-- `HOLD_MAX_S` = `160.0`
+- `HOLD_MAX_S` = `160.0` — seconds: the longest hold
 - `RISE` = `0.05` — ticks per tick the delay may grow
 - `FALL` = `0.01` — ticks per tick it may shrink
 - `ANCHOR_SLEW` = `0.02` — ticks per tick the anchor may move once running
