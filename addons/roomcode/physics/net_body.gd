@@ -100,6 +100,8 @@ var _synced_status := false      # host: _sent_status is what clients have
 var _owed := {}                  # host: peers the byte cap kept the body's latest news from
 var _was_owed := {}              # host: _owed before this tick's entry
 var _news := false               # host: this tick's entry is news (moving, settling, a new status)
+var _owed_only := false          # host: this tick's entry goes out only because peers are owed it
+var _written_tick := -1          # host: the tick write_snapshot last ran for
 var _rest := 0
 var _rest_pos := Vector3.INF
 var _rest_rot := Quaternion.IDENTITY
@@ -175,6 +177,8 @@ func _on_session_ended(_reason: String) -> void:
 	_rest_pos = Vector3.INF
 	_synced_status = false
 	_owed.clear()
+	_owed_only = false
+	_written_tick = -1
 	quiet = false
 
 func _configure(is_host: bool) -> void:
@@ -217,11 +221,11 @@ func should_send_from_host() -> bool:
 		_rest_pos = _tick_state[0]
 		_rest_rot = _tick_state[1]
 	quiet = _rest > REST_TICKS
-	if not quiet or not _synced_status or _tick_status != _sent_status or not _owed.is_empty():
-		_decision = true
-	else:
-		var every := roundi(rest_keyframe_s * float(session.time.tick_rate))
-		_decision = every > 0 and (_rest - REST_TICKS) % every == 0
+	var every := roundi(rest_keyframe_s * float(session.time.tick_rate))
+	var due := not quiet or not _synced_status or _tick_status != _sent_status \
+		or (every > 0 and (_rest - REST_TICKS) % every == 0)
+	_owed_only = not due and not _owed.is_empty()
+	_decision = due or _owed_only
 	return _decision
 
 ## Pure: is a body at `pos`/`rot` moving at `lin`/`ang` still at rest where it stopped
@@ -231,7 +235,8 @@ static func at_rest(rest_pos: Vector3, rest_rot: Quaternion, pos: Vector3, rot: 
 		and lin.length() < REST_EPS * 4.0 and ang.length() < REST_EPS * 4.0
 
 ## [state][status bytes]: the state after the latest physics step (read once per tick) and what the
-## body script's write_status(w) writes.
+## body script's write_status(w) writes. Writing the same tick again (a probe after the session) keeps
+## what the session's write owes to peers.
 func write_snapshot(w: NetPacketWriter, tick: int) -> void:
 	var st := _tick_state if tick == _decided_tick and not _tick_state.is_empty() else NetEntity.rigid_state(rb)
 	var sb := _tick_status if tick == _decided_tick else _status_bytes()
@@ -239,10 +244,12 @@ func write_snapshot(w: NetPacketWriter, tick: int) -> void:
 	write_state(w, st)
 	w.put_bytes_raw(sb)
 	sent_bytes += w.size() - start
-	# Every peer gets this entry but those the cap defers it for (snapshot_deferred).
-	_news = not quiet or not _synced_status or sb != _sent_status
-	_was_owed = _owed
-	_owed = {}
+	if tick != _written_tick:
+		# Every peer gets this entry but those the cap defers it for (snapshot_deferred).
+		_written_tick = tick
+		_news = not quiet or not _synced_status or sb != _sent_status
+		_was_owed = _owed
+		_owed = {}
 	_sent_status = sb
 	_synced_status = true
 	sent_count += 1
@@ -275,8 +282,11 @@ func read_state(r: NetPacketReader) -> Array:
 			NetPlane.from_2d(plane, s[2], 0.0), _normal * float(s[3])]
 	return r.get_body_state()
 
-## Fast bodies near the receiving peer's player rank higher under the byte cap.
+## Fast bodies near the receiving peer's player rank higher under the byte cap. An entry that goes out
+## only because the cap kept it from other peers ranks 0 for a peer that has it: spare room only.
 func send_priority(to_peer: int) -> float:
+	if _owed_only and not _was_owed.has(to_peer):
+		return 0.0
 	var prio := 1.0 + minf(rb.linear_velocity.length(), 10.0) * 0.3
 	var p := session.find_player(to_peer)
 	if p and p.body:

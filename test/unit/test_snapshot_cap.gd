@@ -2,7 +2,8 @@ extends NetTest
 ## NetBody on a host under the snapshot byte cap, through a session that records each peer's packets
 ## instead of sending them (no transport): an entry the cap defers for a peer keeps the body sending
 ## until that peer gets one, also once the body is quiet (a status change, its rest pose) with
-## rest_keyframe_s 0, where no keyframe would bring it later. A peer that leaves is not waited for.
+## rest_keyframe_s 0, where no keyframe would bring it later. The resend ranks 0 for peers that have
+## it, a probe writing the tick again keeps the debt, and a peer that leaves is not waited for.
 
 class CaptureSession extends NetSession:
 	var got := {}   # peer -> Array of [tick, entity id, entry bytes]
@@ -29,14 +30,7 @@ func test_deferred_entries_reach_every_peer() -> void:
 	var old_cap: int = ProjectSettings.get_setting("roomcode/snapshot_byte_cap", 1200)
 	# One body entry per packet: 7-byte header + 4-byte entry header + 25-byte state + 1 status byte.
 	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", 37)
-	var s := CaptureSession.new()
-	s.isolated_multiplayer = true
-	s.is_host = true
-	s.active = true
-	s.local_id = 1
-	for id in [1, 2, 3]:
-		s.peers[id] = {"state": NetSessionBase.PeerState.IN_GAME, "name": "p%d" % id, "rtt_ms": 0.0, "ready": false}
-	(Engine.get_main_loop() as SceneTree).root.add_child(s)
+	var s := _host()
 	# The mover streams every tick and outranks the resting body (priority 2.5 against 1.0).
 	var mover := _body(s, Vector3.ZERO, Vector3(5, 0, 0))
 	var rest := _body(s, Vector3(3, 0, 0), Vector3.ZERO)
@@ -55,6 +49,7 @@ func test_deferred_entries_reach_every_peer() -> void:
 	var t0 := s.time.tick + 1
 	_tick(s)
 	assert_true(_last(s, 2, rest.net_id, t0).is_empty() and _last(s, 3, rest.net_id, t0).is_empty(), "the status change was deferred for both peers")
+	rest.write_snapshot(NetPacketWriter.new(), s.time.tick)   # a probe re-writing the tick keeps the debt
 	for i in 10:
 		_tick(s)
 	for p in [2, 3]:
@@ -65,8 +60,9 @@ func test_deferred_entries_reach_every_peer() -> void:
 		_tick(s)
 	assert_eq(rest.sent_count, before, "quiet again once every peer has it")
 
-	# Selected for peer 3, deferred for peer 2.
+	# Selected for peer 3, deferred for peer 2 (for 7 ticks: a resend to peer 3 would win before then).
 	s._priority.clear()
+	s._priority[2] = {rest.net_id: -5.0}
 	s._priority[3] = {rest.net_id: 10.0}
 	srb.flag = 2
 	t0 = s.time.tick + 1
@@ -76,6 +72,7 @@ func test_deferred_entries_reach_every_peer() -> void:
 		_tick(s)
 	var e2 := _last(s, 2, rest.net_id, t0)
 	assert_eq(_status(e2), 2, "peer 2 got status 2 after the deferral")
+	assert_eq(_count(s, 3, rest.net_id, t0 + 1), 0, "peer 3, which has it, got no resend in that time")
 	before = rest.sent_count
 	for i in 5:
 		_tick(s)
@@ -134,6 +131,18 @@ func test_deferred_entries_reach_every_peer() -> void:
 	ProjectSettings.set_setting("roomcode/snapshot_byte_cap", old_cap)
 	done()
 
+## A host with peers 2 and 3 in the game, in the tree.
+func _host() -> CaptureSession:
+	var s := CaptureSession.new()
+	s.isolated_multiplayer = true
+	s.is_host = true
+	s.active = true
+	s.local_id = 1
+	for id in [1, 2, 3]:
+		s.peers[id] = {"state": NetSessionBase.PeerState.IN_GAME, "name": "p%d" % id, "rtt_ms": 0.0, "ready": false}
+	(Engine.get_main_loop() as SceneTree).root.add_child(s)
+	return s
+
 func _body(s: NetSession, at: Vector3, vel: Vector3) -> NetBody:
 	var rb := StatusBody.new()
 	rb.freeze = true   # read from the node: no physics steps in a unit test
@@ -155,6 +164,14 @@ func _status(e: Array) -> int:
 		return -1
 	var b: PackedByteArray = e[2]
 	return b[b.size() - 1]
+
+## Entries `peer` got for entity `id` at or after tick `from`.
+func _count(s: CaptureSession, peer: int, id: int, from: int) -> int:
+	var n := 0
+	for e in s.got.get(peer, []):
+		if int(e[0]) >= from and int(e[1]) == id:
+			n += 1
+	return n
 
 ## The newest entry `peer` got for entity `id` at or after tick `from`: [tick, id, bytes], or [].
 func _last(s: CaptureSession, peer: int, id: int, from: int) -> Array:

@@ -569,12 +569,12 @@ leaves); the host simulates every NetBody.
 - `state_size() -> int` — Bytes of this body's state on the wire, before status bytes: 25, or 12 (14 wide) in a plane.
 - `should_send_from_host() -> bool` — Host: every tick while it moves, then a keyframe now and then (see the class doc). Decided once per tick: calling it again in the same tick returns the same answer.
 - `static at_rest(rest_pos: Vector3, rest_rot: Quaternion, pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3) -> bool` — Pure: is a body at `pos`/`rot` moving at `lin`/`ang` still at rest where it stopped (`rest_pos`/`rest_rot`), within REST_EPS?
-- `write_snapshot(w: NetPacketWriter, tick: int) -> void` — [state][status bytes]: the state after the latest physics step (read once per tick) and what the body script's write_status(w) writes.
+- `write_snapshot(w: NetPacketWriter, tick: int) -> void` — [state][status bytes]: the state after the latest physics step (read once per tick) and what the body script's write_status(w) writes. Writing the same tick again (a probe after the session) keeps what the session's write owes to peers.
 - `snapshot_deferred(peer: int, _tick: int) -> void` — The byte cap deferred this tick's entry for `peer`: keep sending, quiet or not, until it has one. A resend (a keyframe, or the entry repeated for another peer) is owed only to a peer owed already.
 - `on_peer_left(peer: int) -> void` — A peer that left is not waited for.
 - `write_state(w: NetPacketWriter, st: Array) -> void` — Writes [pos, rot, lin, ang] in this body's encoding (3D, or 2D in its plane).
 - `read_state(r: NetPacketReader) -> Array` — Reads what write_state wrote, as [pos, rot, lin, ang] in 3D.
-- `send_priority(to_peer: int) -> float` — Fast bodies near the receiving peer's player rank higher under the byte cap.
+- `send_priority(to_peer: int) -> float` — Fast bodies near the receiving peer's player rank higher under the byte cap. An entry that goes out only because the cap kept it from other peers ranks 0 for a peer that has it: spare room only.
 - `read_snapshot(from: int, tick: int, r: NetPacketReader) -> void` — Client: the host's stream into the buffer (out-of-order packets are inserted in place), the status into its ring.
 - `handle_event(type: int, from: int, r: NetPacketReader) -> void` — BODY_SYNC: a joining peer's first state.
 
