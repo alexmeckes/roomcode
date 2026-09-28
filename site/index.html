@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roomcode · co-op netcode for Godot</title>
-<meta name="description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Physics props that hold up at 200 ms, Steam invites and room codes from one build, voice built in.">
-<meta property="og:title" content="Roomcode · co-op netcode for Godot">
-<meta property="og:description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Free addon, hosted rooms free until your game takes off.">
+<title>Roomcode · co-op multiplayer for Godot</title>
+<meta name="description" content="Co-op multiplayer for Godot, without writing netcode. Players, physics, game state and voice stay in sync for 2–8 friends at 200 ms. Steam invites and room codes from one build.">
+<meta property="og:title" content="Roomcode · co-op multiplayer for Godot">
+<meta property="og:description" content="Co-op multiplayer for Godot, without writing netcode. Free addon, hosted rooms free until your game takes off.">
 <meta property="og:url" content="https://roomcode.dev/">
 <meta name="theme-color" content="#0f0e13">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ffb547'/><path d='M16 6l9 5v10l-9 5-9-5V11z' fill='none' stroke='%231a1408' stroke-width='2.4' stroke-linejoin='round'/><path d='M7 11l9 5 9-5M16 16v10' fill='none' stroke='%231a1408' stroke-width='2.4' stroke-linejoin='round'/></svg>">
@@ -63,15 +63,15 @@
   .hero::before { content: ""; position: absolute; inset: -64px 0 0; z-index: -1; pointer-events: none;
     background: radial-gradient(600px 380px at 12% 8%, rgba(255,181,71,.13), transparent 70%), radial-gradient(520px 420px at 88% 30%, rgba(61,214,196,.09), transparent 70%),
       linear-gradient(var(--bg) 0, transparent 30%, transparent 70%, var(--bg)), repeating-linear-gradient(0deg, transparent 0 47px, rgba(255,255,255,.025) 47px 48px), repeating-linear-gradient(90deg, transparent 0 47px, rgba(255,255,255,.025) 47px 48px); }
-  .hero-copy { text-align: center; max-width: 880px; margin: 0 auto; }
+  .hero-copy { text-align: center; max-width: 1020px; margin: 0 auto; }
   .hero-copy .cta { justify-content: center; }
   .hero-copy .lede { margin-left: auto; margin-right: auto; }
   .hero .sim { margin: 56px auto 0; max-width: 1120px; }
   .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 99px; background: var(--bg-3); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; margin-bottom: 22px; }
   .pill b { background: var(--accent); color: var(--accent-ink); font: 700 11px var(--mono); padding: 3px 7px; border-radius: 99px; letter-spacing: .5px; }
-  h1 { font-size: clamp(40px, 6.4vw, 76px); line-height: 1.0; font-weight: 800; }
+  h1 { font-size: clamp(38px, 6vw, 70px); line-height: 1.02; font-weight: 800; text-wrap: balance; }
   h1 .hl { color: var(--accent); white-space: nowrap; background: linear-gradient(transparent 68%, rgba(255,181,71,.2) 68% 90%, transparent 90%); padding: 0 .04em; }
-  .lede { font-size: 20px; color: var(--muted); margin: 26px 0 32px; max-width: 36em; }
+  .lede { font-size: 20px; color: var(--muted); margin: 26px 0 32px; max-width: 36em; text-wrap: balance; }
   .cta { display: flex; gap: 12px; flex-wrap: wrap; }
   .fine { color: var(--dim); font-size: 14px; margin: 16px 0 0; }
   .fine svg { width: 16px; height: 16px; color: var(--you); vertical-align: -3px; margin-right: 6px; }
@@ -229,8 +229,8 @@
   <div class="wrap">
     <div class="hero-copy">
       <span class="pill"><b>GODOT 4</b> Co-op for 2–8 players</span>
-      <h1>Netcode that makes <span class="hl">throwing things</span> at your friends feel right.</h1>
-      <p class="lede">Ship a co-op game without writing netcode. Grabbing, throwing and carrying hold up at 200 ms. Steam invites and room codes come from one build. Voice is built in.</p>
+      <h1>Co-op multiplayer for Godot, <span class="hl">without writing netcode.</span></h1>
+      <p class="lede">Players, physics, game state and voice stay in sync for 2–8 friends, and still feel right at 200 ms. One build ships with Steam invites and room codes.</p>
       <div class="cta">
         <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
@@ -242,7 +242,7 @@
     </div>
 
     <figure class="sim">
-      <canvas id="sim" height="320" role="img" aria-label="Two screens side by side. On yours, a box is thrown the moment you let go. On your friend's, the same throw plays a little later and comes to rest in exactly the same spot."></canvas>
+      <canvas id="sim" height="320" role="img" aria-label="An example: two screens side by side. On yours, a box is thrown the moment you let go. On your friend's, the same throw plays a little later and comes to rest in exactly the same spot."></canvas>
       <div class="sim-controls">
         <label for="lat">Friend is
           <input id="lat" type="range" min="20" max="300" step="10" value="120" aria-describedby="latv">
@@ -268,8 +268,8 @@
 <section id="features">
   <div class="wrap">
     <p class="eyebrow reveal">What you get</p>
-    <h2 class="reveal">Everything a co-op game needs.<br>None of the netcode.</h2>
-    <p class="sub reveal">Drop nodes into your scenes. A box becomes grabbable, a player becomes networked, a score becomes shared.</p>
+    <h2 class="reveal">Everything a co-op game needs.</h2>
+    <p class="sub reveal">Drop nodes into your scenes. A player becomes networked, a crate becomes grabbable, a score becomes shared.</p>
 
     <div class="stats">
       <div class="stat reveal"><div class="n">6<small>mm</small></div><p>Where a thrown box comes to rest on every screen, at 300 ms of lag with packet loss.</p></div>
@@ -279,7 +279,7 @@
     </div>
 
     <div class="features">
-      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></div><h3>Props that feel right</h3><p>Grabs are instant on your screen. Throws land where you saw them. Two players carry one heavy box together.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></div><h3>Physics that feels right</h3><p>Grab, throw and co-carry props with no lag in your own hands, or drive host-simulated bodies from player input.</p></div>
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div><h3>Every store, one build</h3><p>Steam invites on Steam. Six-letter room codes on itch and in the browser, with relay fallback for hard networks.</p></div>
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Voice, built in</h3><p>Proximity chat that fades with distance, a radio channel, push-to-talk or open mic, noise suppression.</p></div>
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2"/></svg></div><h3>Shared game state</h3><p>Scores, doors, timers and inventories stay in sync. Named events for everything else. Godot's own RPCs still work.</p></div>
@@ -467,7 +467,7 @@ Roomcode.<span class="f">on_event</span>(<span class="s">"round_start"</span>, <
 
 <section class="final">
   <div class="wrap">
-    <h2 class="reveal">Your friends are waiting. Go throw something at them.</h2>
+    <h2 class="reveal">Your friends are waiting. Make them something to play.</h2>
     <div class="cta reveal">
       <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo</a>
       <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started →</a>
