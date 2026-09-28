@@ -3,172 +3,669 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roomcode</title>
-<meta name="description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Physics props that feel right at 200 ms, Steam invites and room codes from one build, voice built in.">
-<meta property="og:title" content="Roomcode: co-op networking for Godot">
+<title>Roomcode · co-op netcode for Godot</title>
+<meta name="description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Physics props that hold up at 200 ms, Steam invites and room codes from one build, voice built in.">
+<meta property="og:title" content="Roomcode · co-op netcode for Godot">
 <meta property="og:description" content="Ship a 2–8 player co-op game in Godot without writing netcode. Free addon, hosted rooms free until your game takes off.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23f2b33d'/><rect x='24' y='30' width='52' height='40' rx='6' fill='%231b1a17'/></svg>">
+<meta property="og:url" content="https://roomcode.dev/">
+<meta name="theme-color" content="#0f0e13">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ffb547'/><path d='M16 6l9 5v10l-9 5-9-5V11z' fill='none' stroke='%231a1408' stroke-width='2.4' stroke-linejoin='round'/><path d='M7 11l9 5 9-5M16 16v10' fill='none' stroke='%231a1408' stroke-width='2.4' stroke-linejoin='round'/></svg>">
+<script>document.documentElement.classList.add("js")</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #14130f; --bg-2: #1c1b16; --bg-3: #24221b; --line: #33301f;
-    --text: #efe9d8; --muted: #a79f88; --accent: #f2b33d; --accent-ink: #1b1a17; --good: #8fd3a0;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --sans: -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    --bg: #0f0e13; --bg-2: #16151c; --bg-3: #1e1c26; --line: #2b2935; --line-2: #3a3746;
+    --text: #f3efe6; --muted: #a9a4b5; --dim: #77727f;
+    --box: #ffb547; --box-dark: #c9832a; --you: #3dd6c4; --friend: #ff7a59;
+    --accent: #ffb547; --accent-ink: #1a1408;
+    --sim-sky: #252331; --sim-sky-2: #1c1a25; --sim-floor: #34313f; --sim-floor-2: #2a2733;
+    --display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+    --sans: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --r: 16px;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); }
-  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2px; color: var(--text); }
-  .brand i { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: inline-block; position: relative; }
-  .brand i::after { content: ""; position: absolute; left: 6px; top: 8px; width: 14px; height: 10px; border-radius: 2px; background: var(--accent-ink); }
-  nav a { color: var(--muted); margin-left: 22px; font-size: 15px; } nav a:hover { color: var(--text); text-decoration: none; }
-  .hero { padding: 56px 0 40px; display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
-  h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -.5px; }
-  h1 em { font-style: normal; color: var(--accent); }
-  .lede { font-size: 19px; color: var(--muted); margin: 0 0 26px; max-width: 34em; }
-  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-  .btn { display: inline-block; padding: 12px 18px; border-radius: 10px; font-weight: 600; border: 1px solid var(--line); color: var(--text); background: var(--bg-2); }
-  .btn:hover { text-decoration: none; border-color: #4a4630; }
-  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .btn.primary:hover { filter: brightness(1.06); }
-  .fine { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
-  .demo { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
-  .demo .screen { aspect-ratio: 16 / 10; border-radius: 8px; background: linear-gradient(180deg, #8ea3c4 0 48%, #5a5d66 48% 52%, #6e6f78 52%); position: relative; overflow: hidden; }
-  .demo .box { position: absolute; width: 9%; aspect-ratio: 1; background: #d9b24a; border-radius: 2px; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
-  .demo .cap { position: absolute; width: 8%; aspect-ratio: 1 / 2.1; background: #d1673a; border-radius: 40% 40% 40% 40% / 30% 30% 30% 30%; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
-  .demo .caption { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted); }
-  .demo code { font-family: var(--mono); background: var(--bg-3); padding: 3px 8px; border-radius: 6px; color: var(--text); }
-  section { padding: 44px 0; border-top: 1px solid var(--line); }
-  h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.3px; }
-  .sub { color: var(--muted); margin: 0 0 26px; max-width: 46em; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-  .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  .card h3 { margin: 0 0 6px; font-size: 17px; } .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  pre { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; overflow: auto; font: 14px/1.5 var(--mono); margin: 0; }
-  pre .c { color: var(--muted); } pre .k { color: var(--accent); } pre .s { color: var(--good); }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-  table { width: 100%; border-collapse: collapse; font-size: 15px; }
-  th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
-  td.price { font-size: 22px; font-weight: 700; } td.price small { font-size: 13px; color: var(--muted); font-weight: 500; }
-  .promise { background: var(--bg-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 18px 22px; }
-  .promise ul { margin: 8px 0 0; padding-left: 20px; } .promise li { margin: 6px 0; }
-  .faq dt { font-weight: 600; margin-top: 16px; } .faq dd { margin: 4px 0 0; color: var(--muted); }
-  footer { padding: 30px 0 50px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-  .pill { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--bg-3); color: var(--muted); margin-left: 8px; vertical-align: middle; }
-  @media (max-width: 800px) {
-    .hero, .two, .grid3 { grid-template-columns: 1fr; }
-    nav a { margin-left: 14px; } nav a.hide { display: none; }
-    .hero { padding-top: 24px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16.5px/1.6 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .skip { position: absolute; left: -999px; } .skip:focus { left: 16px; top: 12px; background: var(--accent); color: var(--accent-ink); padding: 8px 12px; z-index: 9; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+  h1, h2, h3 { font-family: var(--display); letter-spacing: -0.02em; margin: 0; }
+  h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.08; font-weight: 800; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 40em; margin: 14px 0 0; }
+
+  /* nav */
+  .nav { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); background: color-mix(in srgb, var(--bg) 78%, transparent); border-bottom: 1px solid transparent; transition: border-color .2s; }
+  .nav.scrolled { border-bottom-color: var(--line); }
+  .nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 800 19px var(--display); text-decoration: none; letter-spacing: -0.01em; }
+  .brand svg { width: 30px; height: 30px; }
+  .nav nav { display: flex; align-items: center; gap: 26px; }
+  .nav nav a { text-decoration: none; color: var(--muted); font-size: 15px; font-weight: 500; }
+  .nav nav a:hover { color: var(--text); }
+  .nav nav a.btn { color: var(--text); }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 20px; border-radius: 12px; font: 600 15.5px var(--sans); text-decoration: none; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); cursor: pointer; transition: transform .12s, border-color .12s, background .12s; }
+  .btn:hover { border-color: #55516a; transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 30px -10px rgba(255,181,71,.6); }
+  .btn.primary:hover { background: #ffc266; }
+  .btn.small { padding: 8px 14px; font-size: 14px; border-radius: 10px; }
+  .btn svg { width: 17px; height: 17px; }
+
+  /* hero */
+  .hero { position: relative; padding: 72px 0 56px; }
+  .hero::before { content: ""; position: absolute; inset: -64px 0 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(600px 380px at 12% 8%, rgba(255,181,71,.13), transparent 70%), radial-gradient(520px 420px at 88% 30%, rgba(61,214,196,.09), transparent 70%),
+      linear-gradient(var(--bg) 0, transparent 30%, transparent 70%, var(--bg)), repeating-linear-gradient(0deg, transparent 0 47px, rgba(255,255,255,.025) 47px 48px), repeating-linear-gradient(90deg, transparent 0 47px, rgba(255,255,255,.025) 47px 48px); }
+  .hero-copy { text-align: center; max-width: 880px; margin: 0 auto; }
+  .hero-copy .cta { justify-content: center; }
+  .hero-copy .lede { margin-left: auto; margin-right: auto; }
+  .hero .sim { margin: 56px auto 0; max-width: 1120px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 99px; background: var(--bg-3); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; margin-bottom: 22px; }
+  .pill b { background: var(--accent); color: var(--accent-ink); font: 700 11px var(--mono); padding: 3px 7px; border-radius: 99px; letter-spacing: .5px; }
+  h1 { font-size: clamp(40px, 6.4vw, 76px); line-height: 1.0; font-weight: 800; }
+  h1 .hl { color: var(--accent); white-space: nowrap; background: linear-gradient(transparent 68%, rgba(255,181,71,.2) 68% 90%, transparent 90%); padding: 0 .04em; }
+  .lede { font-size: 20px; color: var(--muted); margin: 26px 0 32px; max-width: 36em; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+  .fine { color: var(--dim); font-size: 14px; margin: 16px 0 0; }
+  .fine svg { width: 16px; height: 16px; color: var(--you); vertical-align: -3px; margin-right: 6px; }
+
+  /* sim */
+  .sim { background: var(--bg-2); border: 1px solid var(--line); border-radius: 20px; padding: 14px; box-shadow: 0 40px 80px -40px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.04); }
+  .sim canvas { display: block; width: 100%; border-radius: 12px; }
+  .sim-controls { display: flex; align-items: center; gap: 14px; padding: 14px 4px 4px; flex-wrap: wrap; }
+  .sim-controls label { font-size: 13.5px; color: var(--muted); display: flex; align-items: center; gap: 12px; flex: 1; min-width: 240px; white-space: nowrap; }
+  .sim-controls input { min-width: 60px; }
+  .sim-controls output { font: 600 13.5px var(--mono); color: var(--text); min-width: 58px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 6px; border-radius: 99px; background: linear-gradient(90deg, var(--friend) var(--p, 30%), var(--line-2) var(--p, 30%)); outline-offset: 6px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--text); border: 3px solid var(--friend); cursor: grab; }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 3px solid var(--friend); cursor: grab; }
+  .sim-note { font-size: 12.5px; color: var(--dim); margin: 10px 4px 0; }
+
+  /* platforms */
+  .platforms { display: flex; align-items: center; justify-content: center; gap: 12px 34px; flex-wrap: wrap; padding: 26px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+  .platforms span.lbl { font: 600 12px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); }
+  .platforms span.p { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; color: var(--text); }
+  .platforms svg { width: 20px; height: 20px; color: var(--muted); }
+
+  section { padding: 96px 0; }
+  section + section { border-top: 1px solid var(--line); }
+
+  /* stats */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 44px; }
+  .stat { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); padding: 22px 22px 20px; }
+  .stat .n { font: 800 38px/1 var(--display); letter-spacing: -0.02em; }
+  .stat .n small { font-size: 18px; color: var(--muted); font-weight: 700; margin-left: 2px; }
+  .stat p { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+
+  /* features */
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 44px; }
+  .feature { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); padding: 26px; transition: border-color .15s, transform .15s; }
+  .feature:hover { border-color: var(--line-2); transform: translateY(-2px); }
+  .feature .ic { width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 18px; background: rgba(255,181,71,.12); color: var(--accent); }
+  .feature:nth-child(3n+2) .ic { background: rgba(61,214,196,.12); color: var(--you); }
+  .feature:nth-child(3n) .ic { background: rgba(255,122,89,.13); color: var(--friend); }
+  .feature .ic svg { width: 22px; height: 22px; }
+  .feature h3 { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  /* connect */
+  .split { display: grid; grid-template-columns: .9fr 1.1fr; gap: 56px; align-items: center; }
+  .diagram { background: var(--bg-2); border: 1px solid var(--line); border-radius: 20px; padding: 18px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .checks { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 14px; }
+  .checks li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; color: var(--muted); }
+  .checks li b { color: var(--text); font-weight: 600; }
+  .checks svg { width: 22px; height: 22px; color: var(--you); margin-top: 1px; }
+
+  /* code */
+  .code { background: var(--bg-2); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+  .tabs { display: flex; gap: 4px; padding: 10px 10px 0; border-bottom: 1px solid var(--line); background: var(--bg-3); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { white-space: nowrap; background: none; border: 0; color: var(--muted); font: 600 14px var(--sans); padding: 10px 14px 12px; border-radius: 10px 10px 0 0; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .copy { margin-left: auto; align-self: center; margin-bottom: 8px; }
+  pre { margin: 0; padding: 24px 26px; overflow: auto; font: 14.5px/1.7 var(--mono); color: #d8d3e3; }
+  pre .c { color: #6f6a7c; } pre .k { color: #ff9bd0; } pre .s { color: #b5e48c; } pre .f { color: var(--you); } pre .n { color: var(--accent); }
+  [role=tabpanel][hidden] { display: none; }
+
+  /* pricing */
+  .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 44px; align-items: stretch; }
+  .plan { background: var(--bg-2); border: 1px solid var(--line); border-radius: 20px; padding: 28px; display: flex; flex-direction: column; position: relative; }
+  .plan.hot { border-color: rgba(255,181,71,.55); background: linear-gradient(180deg, rgba(255,181,71,.07), var(--bg-2) 40%); box-shadow: 0 30px 60px -40px rgba(255,181,71,.45); }
+  .plan .badge { position: absolute; top: -12px; left: 28px; background: var(--accent); color: var(--accent-ink); font: 700 11.5px var(--mono); letter-spacing: .6px; text-transform: uppercase; padding: 5px 10px; border-radius: 99px; }
+  .plan h3 { font-size: 20px; font-weight: 700; }
+  .plan .for { color: var(--muted); font-size: 14.5px; margin: 6px 0 20px; min-height: 44px; }
+  .plan .price { font: 800 46px/1 var(--display); letter-spacing: -0.03em; }
+  .plan .price small { font: 500 15px var(--sans); color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+  .plan ul { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 11px; font-size: 15px; }
+  .plan li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; color: var(--muted); }
+  .plan li b { color: var(--text); font-weight: 600; }
+  .plan li svg { width: 18px; height: 18px; color: var(--you); margin-top: 3px; }
+  .plan.hot li svg { color: var(--accent); }
+  .pricing-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .note { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); padding: 22px 24px; color: var(--muted); font-size: 15px; }
+  .note h4 { margin: 0 0 10px; font: 700 16px var(--display); color: var(--text); letter-spacing: -0.01em; }
+  .note ul { margin: 0; padding-left: 18px; } .note li { margin: 6px 0; }
+  .note.promise { border-left: 3px solid var(--accent); }
+
+  /* faq */
+  .faq { display: grid; grid-template-columns: .8fr 1.2fr; gap: 56px; }
+  details { border-bottom: 1px solid var(--line); }
+  details:first-of-type { border-top: 1px solid var(--line); }
+  summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 2px; font: 600 17px var(--sans); }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 12px; height: 12px; flex: none; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translate(-3px, -3px); transition: transform .2s; }
+  details[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+  details p { margin: 0 0 20px; color: var(--muted); max-width: 44em; }
+  details code { font: 13.5px var(--mono); background: var(--bg-3); padding: 2px 6px; border-radius: 5px; color: var(--text); }
+
+  /* final */
+  .final { text-align: center; padding: 110px 0; position: relative; }
+  .final::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(520px 260px at 50% 60%, rgba(255,181,71,.12), transparent 70%); }
+  .final h2 { font-size: clamp(34px, 5vw, 58px); max-width: 14em; margin: 0 auto; }
+  .final .cta { justify-content: center; margin-top: 32px; }
+
+  footer { border-top: 1px solid var(--line); padding: 34px 0 48px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+  footer a { color: var(--muted); text-decoration: none; } footer a:hover { color: var(--text); }
+  footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
+
+  .js .reveal { opacity: 0; transform: translateY(14px); transition: opacity .5s ease, transform .5s ease; }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; transition: none; } .feature, .btn { transition: none; } }
+
+  @media (max-width: 960px) {
+    .split, .faq { grid-template-columns: 1fr; gap: 40px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .features, .plans { grid-template-columns: 1fr 1fr; }
+    .pricing-foot { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 18px; }
+    .nav nav a:not(.btn) { display: none; }
+    .hero { padding-top: 40px; }
+    section { padding: 68px 0; }
+    .features, .plans { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stat { padding: 18px 16px; } .stat .n { font-size: 30px; } .stat p { font-size: 13.5px; }
+    .plan .for { min-height: 0; }
+    pre { font-size: 13px; padding: 20px; }
+    .tabs button { padding: 10px 10px 12px; font-size: 13.5px; }
+    .tabs .copy { display: none; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <a class="brand" href="/"><i></i> Roomcode</a>
-    <nav>
-      <a href="#how">How it works</a>
-      <a href="#pricing">Pricing</a>
-      <a class="hide" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Docs</a>
-      <a href="https://github.com/alexmeckes/roomcode">GitHub</a>
-    </nav>
-  </header>
+<a class="skip" href="#main">Skip to content</a>
 
-  <div class="hero">
-    <div>
-      <h1>Co-op netcode for Godot that makes <em>throwing things at your friends</em> feel right.</h1>
-      <p class="lede">Ship a 2–8 player co-op game without writing netcode. Grabbing, throwing and carrying that hold up at 200 ms, Steam invites and room codes from one build, voice built in.</p>
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Roomcode home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ffb547"/><path d="M16 6l9 5v10l-9 5-9-5V11z M7 11l9 5 9-5M16 16v10" fill="none" stroke="#1a1408" stroke-width="2.4" stroke-linejoin="round"/></svg>
+      Roomcode
+    </a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#code">Code</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn small" href="https://github.com/alexmeckes/roomcode">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17 4.7 18 5 18 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>
+        GitHub
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-copy">
+      <span class="pill"><b>GODOT 4</b> Co-op for 2–8 players</span>
+      <h1>Netcode that makes <span class="hl">throwing things</span> at your friends feel right.</h1>
+      <p class="lede">Ship a co-op game without writing netcode. Grabbing, throwing and carrying hold up at 200 ms. Steam invites and room codes come from one build. Voice is built in.</p>
       <div class="cta">
-        <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo</a>
-        <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started</a>
+        <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
+          Play the demo
+        </a>
+        <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started →</a>
       </div>
-      <p class="fine">The addon is free. Hosted rooms are free until your game takes off.</p>
+      <p class="fine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>The addon is free. Hosted rooms are free until your game takes off.</p>
     </div>
-    <div class="demo">
-      <div class="screen" aria-hidden="true">
-        <div class="box" style="left:22%;top:58%"></div><div class="box" style="left:33%;top:58%"></div><div class="box" style="left:44%;top:58%"></div>
-        <div class="box" style="left:27%;top:66%"></div><div class="box" style="left:38%;top:66%"></div>
-        <div class="box" style="left:62%;top:34%;transform:rotate(18deg)"></div>
-        <div class="cap" style="left:10%;top:44%"></div><div class="cap" style="left:78%;top:46%"></div>
+
+    <figure class="sim">
+      <canvas id="sim" height="320" role="img" aria-label="Two screens side by side. On yours, a box is thrown the moment you let go. On your friend's, the same throw plays a little later and comes to rest in exactly the same spot."></canvas>
+      <div class="sim-controls">
+        <label for="lat">Friend is
+          <input id="lat" type="range" min="20" max="300" step="10" value="120" aria-describedby="latv">
+          <output id="latv" for="lat">120 ms</output> away
+        </label>
+        <button class="btn small" id="throw" type="button">Throw again</button>
       </div>
-      <div class="caption"><span>Browser host, Godot client.</span><code>room code: HDVTMU</code></div>
+      <figcaption class="sim-note"><span id="simtext">Your friend sees the throw 220 ms after you do: 120 ms of travel plus 100 ms of smoothing. It still lands in exactly the same place.</span> An illustration; in the test suite, thrown boxes come to rest within 6 mm on every screen at 300 ms of lag with packet loss.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="platforms" aria-label="Where it runs">
+    <span class="lbl">One build ships to</span>
+    <span class="p"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3M15 12h.01M17.5 13.5h.01"/></svg>Steam</span>
+    <span class="p"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16l-1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>itch.io</span>
+    <span class="p"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>The browser</span>
+    <span class="p"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>LAN</span>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <p class="eyebrow reveal">What you get</p>
+    <h2 class="reveal">Everything a co-op game needs.<br>None of the netcode.</h2>
+    <p class="sub reveal">Drop nodes into your scenes. A box becomes grabbable, a player becomes networked, a score becomes shared.</p>
+
+    <div class="stats">
+      <div class="stat reveal"><div class="n">6<small>mm</small></div><p>Where a thrown box comes to rest on every screen, at 300 ms of lag with packet loss.</p></div>
+      <div class="stat reveal"><div class="n">0<small>bytes</small></div><p>What a box at rest costs to sync. Only moving things are sent.</p></div>
+      <div class="stat reveal"><div class="n">3.3<small>kB/s</small></div><p>Host upload with 200 boxes and two players shoving through them.</p></div>
+      <div class="stat reveal"><div class="n">13</div><p>Multiplayer scenarios run on every change, across real processes and a real second network.</p></div>
+    </div>
+
+    <div class="features">
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></div><h3>Props that feel right</h3><p>Grabs are instant on your screen. Throws land where you saw them. Two players carry one heavy box together.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div><h3>Every store, one build</h3><p>Steam invites on Steam. Six-letter room codes on itch and in the browser, with relay fallback for hard networks.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Voice, built in</h3><p>Proximity chat that fades with distance, a radio channel, push-to-talk or open mic, noise suppression.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2"/></svg></div><h3>Shared game state</h3><p>Scores, doors, timers and inventories stay in sync. Named events for everything else. Godot's own RPCs still work.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2A5 5 0 0 1 22 19"/></svg></div><h3>Lobbies that just work</h3><p>Ready checks, kicking, spectating when you die, and reconnects that hand players back their score.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><h3>Tested like it matters</h3><p>Every feature ships with a headless test that runs real players under lag. You get the same harness for your game.</p></div>
     </div>
   </div>
+</section>
 
-  <section id="how">
-    <h2>What you get</h2>
-    <p class="sub">Everything a 2–8 player co-op game needs, as nodes you drop into your scenes.</p>
-    <div class="grid3">
-      <div class="card"><h3>Props that feel right</h3><p>Instant grabs. Throws land where you saw them. Two players carry one heavy box. Tested at 300 ms with packet loss.</p></div>
-      <div class="card"><h3>Every store, one build</h3><p>Steam invites on Steam. Room codes on itch and in the browser, with relay fallback for hard NATs. LAN for testing.</p></div>
-      <div class="card"><h3>The rest of the game</h3><p>Replicated state and events, animation sync, death and spectating, a lobby with ready and kick, proximity voice with a radio, reconnects that keep your score.</p></div>
-    </div>
-  </section>
-
-  <section>
-    <div class="two">
-      <div>
-        <h2>Hosting is four lines</h2>
-        <p class="sub">The host is one of the players. LAN and Steam need no servers. Room codes need one Cloudflare Worker: self-host it, or use ours.</p>
-        <p class="sub">Every feature has a headless multi-process test, from throws under lag to host quits and reconnects, plus a run across a real second network.</p>
-      </div>
-<pre><span class="c"># your main scene</span>
-Roomcode.level_root = $Level
-Roomcode.spawnable_scenes = [PLAYER]
-Roomcode.peer_joined.connect(<span class="k">func</span>(id):
-    <span class="k">if</span> Roomcode.is_host: Roomcode.spawn(0, id, spawn_point(id)))
-
-Roomcode.host(NetWebRTCTransport.new())        <span class="c"># prints a room code</span>
-Roomcode.join(NetWebRTCTransport.new(), {<span class="s">"code"</span>: <span class="s">"HDVTMU"</span>})
-
-<span class="c"># or, on Steam</span>
-Roomcode.host(NetSteamTransport.new())
-Roomcode.transport.invite_overlay()</pre>
-    </div>
-  </section>
-
-  <section id="pricing">
-    <h2>Pricing</h2>
-    <p class="sub">The addon is free and complete. Roomcode Cloud, the hosted room-code service, is the only thing that costs money, and only once people are playing. A session-hour is one room with two or more players for an hour.</p>
-    <table>
-      <thead><tr><th>Free</th><th>Indie</th><th>Volume</th></tr></thead>
-      <tbody>
-        <tr><td class="price">$0</td><td class="price">$19 <small>/ month</small></td><td class="price">usage</td></tr>
-        <tr><td>1,000 session-hours a month</td><td>10,000 session-hours a month</td><td>$0.005 per session-hour, falling to $0.002 and then $0.001 with volume</td></tr>
-        <tr><td>50 GB relayed traffic</td><td>500 GB relayed traffic</td><td>0.05 GB per session-hour, then $0.08 / GB</td></tr>
-        <tr><td colspan="3">No player caps. 64 per room. ENet and Steam sessions are never counted. Self-hosting is free and unlimited.</td></tr>
-      </tbody>
-    </table>
-    <p class="sub" style="margin-top:18px">A small launch, a hundred sessions a day, is about 3,000 session-hours: $19. Two hundred players online around the clock: about $150. Most sessions connect directly and cost nothing to relay, so it stays cheap as you grow.</p>
-    <div class="promise">
-      <strong>The promise</strong>
-      <ul>
-        <li>The addon is MIT, forever. Nothing is held back.</li>
-        <li>The Worker is open source. Two commands deploy it to your own Cloudflare account. No limits, nothing owed.</li>
-        <li>Pro features (host migration, consoles, the lobby kit, priority support) will be paid, and will never show up in the free repo as paywalled stubs.</li>
+<section id="connect">
+  <div class="wrap split">
+    <div>
+      <p class="eyebrow reveal">How it connects</p>
+      <h2 class="reveal">One player hosts. Everyone else types a code.</h2>
+      <p class="sub reveal">No game servers to run. The host is one of the players, like Lethal Company or R.E.P.O.</p>
+      <ul class="checks">
+        <li class="reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Most games connect directly.</b> Traffic goes player to player, so it costs nothing to run.</span></li>
+        <li class="reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Hard networks fall back to a relay.</b> Campus and mobile players still get in, automatically.</span></li>
+        <li class="reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Room codes are the only server.</b> Use ours, or deploy your own copy in two commands.</span></li>
       </ul>
     </div>
-  </section>
+    <div class="diagram reveal">
+      <svg viewBox="0 0 560 400" role="img" aria-label="The host player connects directly to two friends. A third friend on a strict network connects through a relay. A small room-code service introduces them.">
+        <defs>
+          <marker id="dot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5"><circle cx="5" cy="5" r="4" fill="#a9a4b5"/></marker>
+        </defs>
+        <!-- signaling -->
+        <rect x="190" y="18" width="180" height="54" rx="14" fill="#1e1c26" stroke="#3a3746"/>
+        <text x="280" y="42" text-anchor="middle" fill="#f3efe6" font-family="Inter" font-weight="600" font-size="14">Room code service</text>
+        <text x="280" y="61" text-anchor="middle" fill="#ffb547" font-family="JetBrains Mono" font-size="12.5">HDVTMU</text>
+        <path d="M280 72 L280 150" stroke="#3a3746" stroke-width="2" stroke-dasharray="3 6"/>
+        <path d="M232 72 Q150 120 110 200" stroke="#3a3746" stroke-width="2" stroke-dasharray="3 6" fill="none"/>
+        <path d="M328 72 Q410 120 450 200" stroke="#3a3746" stroke-width="2" stroke-dasharray="3 6" fill="none"/>
+        <!-- direct links -->
+        <path d="M244 214 L134 238" stroke="#3dd6c4" stroke-width="3" stroke-linecap="round"/>
+        <path d="M316 214 L426 238" stroke="#3dd6c4" stroke-width="3" stroke-linecap="round"/>
+        <!-- relay path -->
+        <path d="M280 236 L280 262" stroke="#ff7a59" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+        <path d="M280 308 L280 330" stroke="#ff7a59" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+        <!-- host -->
+        <circle cx="280" cy="205" r="36" fill="#241f14" stroke="#ffb547" stroke-width="2.5"/>
+        <path d="M280 186l14 8v16l-14 8-14-8v-16z M266 194l14 8 14-8M280 202v16" fill="none" stroke="#ffb547" stroke-width="2.2" stroke-linejoin="round"/>
+        <text x="280" y="160" text-anchor="middle" fill="#f3efe6" font-family="Inter" font-weight="600" font-size="13">Host</text>
+        <!-- friends -->
+        <circle cx="104" cy="244" r="28" fill="#142624" stroke="#3dd6c4" stroke-width="2.5"/>
+        <text x="104" y="249" text-anchor="middle" fill="#3dd6c4" font-family="Inter" font-weight="700" font-size="14">P2</text>
+        <circle cx="456" cy="244" r="28" fill="#142624" stroke="#3dd6c4" stroke-width="2.5"/>
+        <text x="456" y="249" text-anchor="middle" fill="#3dd6c4" font-family="Inter" font-weight="700" font-size="14">P3</text>
+        <text x="104" y="296" text-anchor="middle" fill="#a9a4b5" font-family="Inter" font-size="12.5">direct</text>
+        <text x="456" y="296" text-anchor="middle" fill="#a9a4b5" font-family="Inter" font-size="12.5">direct</text>
+        <!-- relay -->
+        <rect x="226" y="262" width="108" height="46" rx="23" fill="#2a1a15" stroke="#ff7a59" stroke-width="2"/>
+        <text x="280" y="290" text-anchor="middle" fill="#ff7a59" font-family="Inter" font-weight="600" font-size="13">relay</text>
+        <circle cx="280" cy="358" r="28" fill="#2a1a15" stroke="#ff7a59" stroke-width="2.5"/>
+        <text x="280" y="363" text-anchor="middle" fill="#ff7a59" font-family="Inter" font-weight="700" font-size="14">P4</text>
+        <text x="346" y="362" fill="#a9a4b5" font-family="Inter" font-size="12.5">strict network</text>
+        <!-- legend -->
+        <text x="18" y="386" fill="#77727f" font-family="Inter" font-size="12">— — introduces players once</text>
+      </svg>
+    </div>
+  </div>
+</section>
 
-  <section class="faq">
-    <h2>Questions</h2>
-    <dl>
-      <dt>Which Godot?</dt><dd>4.7 or newer. Pure GDScript. Optional extensions (webrtc-native, GodotSteam, TwoVoIP) are detected at runtime; the addon runs without them.</dd>
-      <dt>Does it work in a browser?</dt><dd>Yes. The web export uses the browser's WebRTC and joins the same rooms as desktop builds. Voice and Steam are desktop only.</dd>
-      <dt>Is it server-authoritative?</dt><dd>Host-authoritative, like Lethal Company and R.E.P.O.: one player's machine is the host. Props are simulated there except while held or just thrown, when the holder's view is the truth, so nothing lags in your own hands.</dd>
-      <dt>Can I self-host the room-code service?</dt><dd>Yes, it's the same Worker we run. <code>npx wrangler deploy</code>, then point one project setting at it.</dd>
-      <dt>Where is the code?</dt><dd><a href="https://github.com/alexmeckes/roomcode">github.com/alexmeckes/roomcode</a>. Issues and pull requests welcome.</dd>
-    </dl>
-  </section>
+<section id="code">
+  <div class="wrap">
+    <p class="eyebrow reveal">The code</p>
+    <h2 class="reveal">Hosting is four lines.</h2>
+    <p class="sub reveal">Pick a transport. Everything above it, from physics to voice, is the same.</p>
+    <div class="code reveal" style="margin-top:36px">
+      <div class="tabs" role="tablist" aria-label="Examples">
+        <button role="tab" aria-selected="true" aria-controls="t-room" id="b-room">Room codes</button>
+        <button role="tab" aria-selected="false" aria-controls="t-steam" id="b-steam" tabindex="-1">Steam</button>
+        <button role="tab" aria-selected="false" aria-controls="t-props" id="b-props" tabindex="-1">Props</button>
+        <button role="tab" aria-selected="false" aria-controls="t-state" id="b-state" tabindex="-1">Game state</button>
+        <button class="btn small copy" type="button" id="copy">Copy</button>
+      </div>
+<pre role="tabpanel" id="t-room" aria-labelledby="b-room"><span class="c"># main.gd</span>
+Roomcode.level_root = $Level
+Roomcode.spawnable_scenes = [PLAYER]
+Roomcode.peer_joined.<span class="f">connect</span>(<span class="k">func</span>(id):
+    <span class="k">if</span> Roomcode.is_host:
+        Roomcode.<span class="f">spawn</span>(<span class="n">0</span>, id, <span class="f">spawn_point</span>(id)))
 
-  <footer>
-    <span>Roomcode · MIT · made for friendslop · <a href="mailto:alex@hugebrain.ai">alex@hugebrain.ai</a></span>
-    <span><a href="https://github.com/alexmeckes/roomcode">GitHub</a> · <a href="https://github.com/alexmeckes/roomcode/blob/main/PRICING.md">Pricing details</a> · <a href="https://github.com/alexmeckes/roomcode/blob/main/docs/concepts.md">How it works</a></span>
-  </footer>
-</div>
+Roomcode.<span class="f">host</span>(NetWebRTCTransport.<span class="f">new</span>())                  <span class="c"># → room code "HDVTMU"</span>
+Roomcode.<span class="f">join</span>(NetWebRTCTransport.<span class="f">new</span>(), {<span class="s">"code"</span>: <span class="s">"HDVTMU"</span>})</pre>
+<pre role="tabpanel" id="t-steam" aria-labelledby="b-steam" hidden><span class="c"># same game, Steam lobbies instead of codes</span>
+Roomcode.<span class="f">host</span>(NetSteamTransport.<span class="f">new</span>())                   <span class="c"># friends-only lobby</span>
+Roomcode.transport.<span class="f">invite_overlay</span>()                        <span class="c"># Shift+Tab invite</span>
+
+<span class="c"># the friend accepts the invite</span>
+Roomcode.<span class="f">join</span>(NetSteamTransport.<span class="f">new</span>(), {<span class="s">"code"</span>: <span class="k">str</span>(lobby_id)})</pre>
+<pre role="tabpanel" id="t-props" aria-labelledby="b-props" hidden><span class="c"># any RigidBody3D becomes grabbable, throwable and carryable</span>
+Crate (RigidBody3D)
+ ├─ CollisionShape3D
+ ├─ MeshInstance3D
+ └─ <span class="n">NetProp</span>                  <span class="c"># tick "heavy" for a two-player carry</span>
+
+<span class="c"># on the player</span>
+$NetGrabber.<span class="f">try_grab</span>()
+$NetGrabber.<span class="f">throw</span>()</pre>
+<pre role="tabpanel" id="t-state" aria-labelledby="b-state" hidden><span class="c"># a NetState under any node keeps values in sync</span>
+$Scoreboard/NetState.<span class="f">set_value</span>(<span class="s">"blue"</span>, <span class="n">3</span>)
+$Scoreboard/NetState.changed.<span class="f">connect</span>(<span class="k">func</span>(key, value, old): <span class="f">update_ui</span>())
+
+<span class="c"># one-off events, with any arguments</span>
+Roomcode.<span class="f">send_event</span>(<span class="s">"round_start"</span>, [<span class="n">3</span>])
+Roomcode.<span class="f">on_event</span>(<span class="s">"round_start"</span>, <span class="k">func</span>(round): <span class="f">begin</span>(round))</pre>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="wrap">
+    <p class="eyebrow reveal">Pricing</p>
+    <h2 class="reveal">Free until your game takes off.</h2>
+    <p class="sub reveal">The addon is free and complete. You only pay for hosted room codes, and only once people are playing. Steam and LAN games never touch the service.</p>
+
+    <div class="plans">
+      <div class="plan reveal">
+        <h3>Free</h3>
+        <p class="for">Building, testing, and small launches.</p>
+        <div class="price">$0</div>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>1,000</b> session-hours a month</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>50 GB</b> of relay</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>No player caps</span></li>
+        </ul>
+      </div>
+      <div class="plan hot reveal">
+        <span class="badge">When you launch</span>
+        <h3>Indie</h3>
+        <p class="for">A game people are playing every day.</p>
+        <div class="price">$19<small>/ month</small></div>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>10,000</b> session-hours a month</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>500 GB</b> of relay</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>$0.005 per extra session-hour</span></li>
+        </ul>
+      </div>
+      <div class="plan reveal">
+        <h3>Volume</h3>
+        <p class="for">A hit. The price per hour keeps falling.</p>
+        <div class="price">Usage</div>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Down to <b>$0.001</b> per session-hour</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Relay at $0.08 per GB over the allowance</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>200 players online around the clock: about <b>$150</b> a month</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="pricing-foot">
+      <div class="note reveal">
+        <h4>What's a session-hour?</h4>
+        One room with two or more players connected, for an hour, prorated by the second. A small launch with a hundred sessions a day uses about 3,000. Most sessions connect directly and cost nothing to relay, which is why the price stays low as you grow.
+      </div>
+      <div class="note promise reveal">
+        <h4>Our promise</h4>
+        <ul>
+          <li>The addon is MIT, forever. Nothing is held back.</li>
+          <li>The room-code service is open source. Self-host it free, with no limits.</li>
+          <li>Pro features will be paid, and will never appear as locked stubs in the free addon.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap faq">
+    <div>
+      <p class="eyebrow reveal">FAQ</p>
+      <h2 class="reveal">Questions.</h2>
+      <p class="sub reveal">Something else? <a href="mailto:alex@hugebrain.ai" style="color:var(--accent)">alex@hugebrain.ai</a></p>
+    </div>
+    <div>
+      <details open><summary>Which Godot versions?</summary><p>Godot 4.7 or newer. The addon is pure GDScript. Optional extensions for desktop WebRTC, Steam and voice are detected at runtime, and everything else works without them.</p></details>
+      <details><summary>Does it work in a browser?</summary><p>Yes. A web export joins the same rooms as desktop builds, so friends can play from a link. Voice and Steam are desktop only.</p></details>
+      <details><summary>Is it server-authoritative?</summary><p>Host-authoritative: one player's machine runs the world, like Lethal Company and R.E.P.O. While you hold or throw something, your view is the truth, so nothing lags in your own hands.</p></details>
+      <details><summary>What happens if the host quits?</summary><p>Everyone gets a clear reason and returns to the menu, and a reconnecting player gets their score and spot back. Host migration is on the roadmap as a Pro feature.</p></details>
+      <details><summary>Can I run the room-code service myself?</summary><p>Yes. It's the same Cloudflare Worker we run: <code>npx wrangler deploy</code>, then point one project setting at it. No limits, nothing owed.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <h2 class="reveal">Your friends are waiting. Go throw something at them.</h2>
+    <div class="cta reveal">
+      <a class="btn primary" href="https://demo.roomcode.dev/?host&amp;transport=webrtc">Play the demo</a>
+      <a class="btn" href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Get started →</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Roomcode · Made for friendslop</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/alexmeckes/roomcode">GitHub</a>
+      <a href="https://github.com/alexmeckes/roomcode/blob/main/docs/getting-started.md">Docs</a>
+      <a href="https://github.com/alexmeckes/roomcode/blob/main/PRICING.md">Pricing details</a>
+      <a href="mailto:alex@hugebrain.ai">Contact</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+/* ---------- the two-screens throw ---------- */
+(() => {
+  const cv = document.getElementById("sim");
+  const ctx = cv.getContext("2d");
+  const slider = document.getElementById("lat");
+  const latOut = document.getElementById("latv");
+  const again = document.getElementById("throw");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const root = getComputedStyle(document.documentElement);
+  const col = (n) => root.getPropertyValue(n).trim();
+  const C = { skyA: col("--sim-sky"), skyB: col("--sim-sky-2"), floor: col("--sim-floor"), floor2: col("--sim-floor-2"), box: col("--box"), boxD: col("--box-dark"),
+              you: col("--you"), friend: col("--friend"), text: col("--text"), muted: col("--muted"), dim: col("--dim"), line: col("--line-2"), bg: col("--bg-2") };
+
+  // World in metres: floor at y = 0, walls at x = 0 and x = W. Fixed-step sim, precomputed once,
+  // so both screens replay exactly the same trajectory (as Roomcode does with the thrower's stream).
+  const W = 7.6, S = 0.62, HZ = 240, INTERP = 100;
+  const THROWER = 0.95, FRIEND = 6.75;
+  const traj = (() => {
+    const out = []; let x = 1.42, y = 1.48, vx = 2.8, vy = 4.3, a = 0, va = -6.5, rest = 0;
+    for (let i = 0; i < HZ * 6; i++) {
+      const dt = 1 / HZ;
+      vy -= 9.8 * dt; x += vx * dt; y += vy * dt; a += va * dt;
+      if (y <= S / 2) { y = S / 2; if (vy < -1.0) { vy = -vy * 0.28; vx *= 0.7; va = -vx * 2.2; } else { vy = 0; vx *= Math.pow(0.012, dt); va *= Math.pow(0.004, dt); const q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2); a += (q - a) * Math.min(1, 10 * dt); } }
+      if (x > W - 0.3 - S / 2) { x = W - 0.3 - S / 2; vx = -Math.abs(vx) * 0.3; }
+      out.push([x, y, a]);
+      if (vy === 0 && Math.abs(vx) < 0.004) { if (++rest > HZ * 0.25) break; } else rest = 0;
+    }
+    return out;
+  })();
+  const FLIGHT = traj.length / HZ;                   // seconds from release to rest
+  const REST_X = traj[traj.length - 1][0];
+
+  let latency = +slider.value, t0 = performance.now() + 900, dots = [], lastDot = 0, running = true, layout = null;
+
+  const simText = document.getElementById("simtext");
+  function setLatency(v) { latency = v; latOut.textContent = v + " ms"; slider.style.setProperty("--p", ((v - 20) / 280 * 100) + "%");
+    simText.textContent = "Your friend sees the throw " + (v + INTERP) + " ms after you do: " + v + " ms of travel plus " + INTERP + " ms of smoothing. It still lands in exactly the same place."; }
+  setLatency(latency);
+  slider.addEventListener("input", () => { setLatency(+slider.value); });
+  again.addEventListener("click", () => { t0 = performance.now() + 250; dots = []; if (reduce) animateOnce(); });
+
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = cv.clientWidth;
+    const stacked = w < 430;
+    const gap = 14, band = 54;
+    const pw = stacked ? w : (w - gap) / 2, ph = Math.round(pw * (stacked ? 0.56 : 0.5));
+    const h = stacked ? ph * 2 + band : ph + band;
+    cv.style.height = h + "px"; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const a = { x: 0, y: 0, w: pw, h: ph }, b = stacked ? { x: 0, y: ph + band, w: pw, h: ph } : { x: pw + gap, y: 0, w: pw, h: ph };
+    const wire = stacked ? { x1: w / 2, y1: ph + 10, x2: w / 2, y2: ph + band - 10, vertical: true } : { x1: pw * 0.5, y1: ph + band / 2, x2: pw + gap + pw * 0.5, y2: ph + band / 2 };
+    layout = { w, h, a, b, wire, stacked };
+  }
+
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); };
+
+  function drawPane(p, t, title, sub, accent, isFriend) {
+    const pad = 12, floorY = p.y + p.h * 0.80, sc = (p.w - pad * 2) / W;
+    const X = (m) => p.x + pad + m * sc, Y = (m) => floorY - m * sc;
+    ctx.save(); rr(p.x, p.y, p.w, p.h, 12); ctx.clip();
+    const g = ctx.createLinearGradient(0, p.y, 0, floorY); g.addColorStop(0, C.skyA); g.addColorStop(1, C.skyB);
+    ctx.fillStyle = g; ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = C.floor; ctx.fillRect(p.x, floorY, p.w, p.h);
+    ctx.strokeStyle = "rgba(255,255,255,.035)"; ctx.lineWidth = 1;                        // back-wall panels
+    for (let m = 0.75; m < W; m += 1.5) { ctx.beginPath(); ctx.moveTo(X(m), p.y); ctx.lineTo(X(m), floorY); ctx.stroke(); }
+    ctx.fillStyle = "rgba(255,255,255,.05)"; ctx.font = "700 " + Math.round(sc * 0.42) + "px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+    ctx.fillText("ROOM HDVTMU", X(W * 0.56), Y(2.0));
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(p.x, floorY - 3, p.w, 3);                 // skirting
+    ctx.fillStyle = C.floor2; for (let i = 0; i < 14; i++) ctx.fillRect(X(i * 0.6), floorY + 7, sc * 0.3, 3);
+    ctx.fillStyle = C.floor2; ctx.fillRect(X(W - 0.3), Y(3.2), p.x + p.w - X(W - 0.3), floorY - Y(3.2));   // side wall
+
+    // where it lands, once it has landed on this screen
+    const landed = t >= FLIGHT;
+    if (landed) {
+      ctx.strokeStyle = accent; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X(REST_X), Y(1.3)); ctx.lineTo(X(REST_X), Y(S) - 4); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = "600 " + Math.max(11, Math.round(sc * 0.17)) + "px 'JetBrains Mono', monospace"; ctx.textAlign = "center"; ctx.fillStyle = C.text;
+      ctx.fillText("rests at " + REST_X.toFixed(2) + " m", X(REST_X), Y(1.45));
+    }
+
+    // players
+    const capsule = (mx, color) => { const cw = 0.52 * sc, ch = 1.62 * sc; ctx.fillStyle = color; rr(X(mx) - cw / 2, floorY - ch, cw, ch, cw / 2); ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,.18)"; rr(X(mx) + cw * 0.08, floorY - ch, cw * 0.42, ch, cw / 2); ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(X(mx), floorY + 2, cw * 0.7, 3, 0, 0, Math.PI * 2); ctx.fill(); };
+    capsule(THROWER, C.you); capsule(FRIEND, C.friend);
+
+    // throwing arm: raised before release, follows through after
+    const swing = t < 0 ? Math.max(0, 1 + t / 0.35) : Math.max(0, 1 - t / 0.25);
+    ctx.strokeStyle = C.you; ctx.lineWidth = Math.max(3, sc * 0.16); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(X(THROWER + 0.18), Y(1.2)); ctx.lineTo(X(THROWER + 0.55 - 0.1 * swing), Y(1.45 + 0.25 * swing)); ctx.stroke();
+
+    // the box: in hand until release, then the shared trajectory
+    let bx, by, ba;
+    if (t < 0) { bx = THROWER + 0.62 - 0.12 * swing; by = 1.48 + 0.28 * swing; ba = -0.3 * swing; }
+    else { const s = traj[Math.min(traj.length - 1, Math.floor(t * HZ))]; bx = s[0]; by = s[1]; ba = s[2]; }
+    const bs = S * sc;
+    ctx.save(); ctx.translate(X(bx), Y(by)); ctx.rotate(ba);
+    ctx.fillStyle = C.box; rr(-bs / 2, -bs / 2, bs, bs, 3); ctx.fill();
+    ctx.fillStyle = C.boxD; ctx.fillRect(-bs / 2, bs * 0.18, bs, bs * 0.32);
+    ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(-bs * 0.08, -bs / 2, bs * 0.16, bs);
+    ctx.restore();
+    if (by < 2 && t >= 0) { ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.beginPath(); ctx.ellipse(X(bx), floorY + 2, bs * 0.55 * (1 - Math.min(0.6, (by - S / 2) / 3)), 3, 0, 0, Math.PI * 2); ctx.fill(); }
+
+    // title chip
+    ctx.font = "600 12.5px Inter, sans-serif"; ctx.textAlign = "left";
+    const tw = ctx.measureText(title).width, sw = sub ? ctx.measureText(sub).width + 12 : 0;
+    ctx.fillStyle = "rgba(15,14,19,.72)"; rr(p.x + 10, p.y + 10, tw + sw + 30, 26, 13); ctx.fill();
+    ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(p.x + 23, p.y + 23, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.text; ctx.fillText(title, p.x + 33, p.y + 27.5);
+    if (sub) { ctx.fillStyle = C.muted; ctx.font = "500 12.5px 'JetBrains Mono', monospace"; ctx.fillText(sub, p.x + 33 + tw + 10, p.y + 27.5); }
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,.06)"; ctx.lineWidth = 1; rr(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1, 12); ctx.stroke();
+  }
+
+  function drawWire(now, tYou) {
+    const w = layout.wire, delay = latency;
+    ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+    ctx.fillStyle = C.you; ctx.beginPath(); ctx.arc(w.x1, w.y1, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.friend; ctx.beginPath(); ctx.arc(w.x2, w.y2, 4, 0, Math.PI * 2); ctx.fill();
+    // 30 snapshots a second while the box moves on the sender; nothing at rest
+    if (tYou >= 0 && tYou < FLIGHT && now - lastDot > 1000 / 30) { dots.push(now); lastDot = now; }
+    dots = dots.filter((d) => now - d < delay);
+    ctx.fillStyle = C.box;
+    for (const d of dots) { const f = (now - d) / delay; ctx.beginPath(); ctx.arc(w.x1 + (w.x2 - w.x1) * f, w.y1 + (w.y2 - w.y1) * f, 2.6, 0, Math.PI * 2); ctx.fill(); }
+    const moving = tYou >= 0 && tYou < FLIGHT;
+    ctx.font = "500 11.5px 'JetBrains Mono', monospace"; ctx.fillStyle = moving ? C.muted : C.dim;
+    const label = moving ? (w.vertical ? "30/s · " + delay + " ms" : "30 updates / s, " + delay + " ms each way") : (tYou < 0 ? "waiting for a throw" : "at rest: 0 bytes");
+    if (w.vertical) { ctx.textAlign = "left"; ctx.fillText(label, w.x1 + 12, (w.y1 + w.y2) / 2 + 4); }
+    else { ctx.textAlign = "center"; ctx.fillText(label, (w.x1 + w.x2) / 2, w.y1 - 9); }
+  }
+
+  function frame(now) {
+    if (!layout) resize();
+    const cycle = (FLIGHT + (latency + INTERP) / 1000 + 2.2) * 1000;
+    if (!reduce && now - t0 > cycle) { t0 = now + 400; dots = []; }
+    const tYou = (now - t0) / 1000, tFriend = tYou - (latency + INTERP) / 1000;
+    ctx.clearRect(0, 0, layout.w, layout.h);
+    drawPane(layout.a, tYou, "Your screen", "", C.you, false);
+    drawPane(layout.b, tFriend, "Friend's screen", "+" + (latency + INTERP) + " ms", C.friend, true);
+    drawWire(now, tYou);
+  }
+
+  let raf = 0, visible = true, onceUntil = 0;
+  function loop(now) { frame(now); if (running && visible && (!reduce || now < onceUntil)) raf = requestAnimationFrame(loop); else raf = 0; }
+  function start() { if (!raf) raf = requestAnimationFrame(loop); }
+  function animateOnce() { onceUntil = performance.now() + (FLIGHT + (latency + INTERP) / 1000 + 1.5) * 1000; start(); }
+  new ResizeObserver(() => { resize(); frame(performance.now()); }).observe(cv);
+  new IntersectionObserver((e) => { visible = e[0].isIntersecting; if (visible) start(); }).observe(cv);
+  if (reduce) { t0 = performance.now() - (FLIGHT + (latency + INTERP) / 1000 + 0.5) * 1000; slider.addEventListener("input", () => frame(performance.now())); }
+  document.fonts && document.fonts.ready.then(() => frame(performance.now()));
+  start();
+})();
+
+/* ---------- code tabs ---------- */
+(() => {
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  const select = (t) => { tabs.forEach((b) => { const on = b === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; document.getElementById(b.getAttribute("aria-controls")).hidden = !on; }); };
+  tabs.forEach((t, i) => { t.addEventListener("click", () => select(t)); t.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!d) return; const n = tabs[(i + d + tabs.length) % tabs.length]; select(n); n.focus(); }); });
+  const copy = document.getElementById("copy");
+  copy.addEventListener("click", async () => {
+    const open = document.querySelector('[role=tabpanel]:not([hidden])');
+    try { await navigator.clipboard.writeText(open.innerText); copy.textContent = "Copied"; } catch { copy.textContent = "Select and copy"; }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  });
+})();
+
+/* ---------- nav border and reveal on scroll ---------- */
+(() => {
+  const nav = document.getElementById("nav");
+  const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
+  addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
+  document.querySelectorAll(".reveal").forEach((el, i) => { el.style.transitionDelay = (i % 4) * 60 + "ms"; io.observe(el); });
+})();
+</script>
 </body>
 </html>
