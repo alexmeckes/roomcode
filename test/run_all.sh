@@ -6,7 +6,7 @@ export GODOT
 alarm() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 results=""
 record() { results="$results
-$(printf '%-34s %s' "$1" "$2")"; }
+$(printf '%-46s %s' "$1" "$2")"; }
 step() {  # step NAME CMD...
   name="$1"; shift
   if "$@" >"test/out/$(echo "$name" | tr ' /' '__').log" 2>&1; then record "$name" "PASS"; else record "$name" "FAIL"; fail=1; fi
@@ -17,9 +17,14 @@ step "unit tests"            alarm 120 "$GODOT" --headless --path . -s test/run_
 step "worker protocol test"  sh -c 'cd infra/signaling && node test/signaling.test.mjs'
 step "integration (in-process)" test/run_integration.sh
 step "minimal sample smoke"  test/integration/minimal_smoke.sh
-for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit; do
+for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit bodies; do
   step "scenario $s" sh -c "test/integration/scenario_$s.sh 2>&1 | grep -q '^PASS'"
 done
+# The latency probe with the opt-in tick mode (every scenario, this one too, draws with the default
+# adaptive render clock), then once more on the "fixed" opt-out, end to end
+# (test/integration/render_clock.gd also compares the two in process).
+step "scenario latency (after_physics)" sh -c "TICK_MODE=after_physics test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
+step "scenario latency (fixed opt-out)" sh -c "INTERP=fixed OUT=test/out/latency_fixed test/integration/scenario_latency.sh 2>&1 | grep -q '^PASS'"
 echo "$results"
 echo
 [ $fail -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED (logs in test/out/)"

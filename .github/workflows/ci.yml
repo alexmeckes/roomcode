@@ -46,6 +46,12 @@ jobs:
         run: GODOT=godot timeout 120 test/integration/scenario_rejoin.sh
       - name: Scenario host quit and kick
         run: GODOT=godot timeout 120 test/integration/scenario_hostquit.sh
+      - name: Scenario latency probe (tick after physics, default render clock)
+        run: TICK_MODE=after_physics GODOT=godot timeout 120 test/integration/scenario_latency.sh
+      - name: Scenario latency probe (fixed render delay, the opt-out)
+        run: INTERP=fixed OUT=test/out/latency_fixed GODOT=godot timeout 120 test/integration/scenario_latency.sh
+      - name: Scenario bodies (NetInput, NetBody, late join, bandwidth per guest)
+        run: GODOT=godot timeout 120 test/integration/scenario_bodies.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

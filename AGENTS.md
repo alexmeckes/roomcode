@@ -8,19 +8,27 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
 
 - `addons/roomcode/` the product. Entities are child nodes: `NetProp` under a RigidBody3D, `NetPlayer`
   + `NetGrabber` + `NetAnimation` under a CharacterBody3D, `NetState` under anything, `NetTransform`
-  under a Node3D. `net.gd` is the `Roomcode` autoload (a `NetSession`).
+  under a Node3D, `NetBody` under a host-simulated RigidBody3D. `NetInput` (one per session, not an
+  entity) carries clients' buttons to the host. `net.gd` is the `Roomcode` autoload (a `NetSession`).
   - `core/` `NetSession` split into layers under `core/session/` (base: state, lifecycle, raw
     channel, peers, identity, kick, named events, ping → levels → entities and spawn → snapshots;
-    `net_session.gd` is the top and registers handlers), `NetTime` (30 Hz tick), `NetRegistry`
+    `net_session.gd` is the top and registers handlers), `NetTime` (30 Hz tick; `tick_mode`
+    "free" or "after_physics"), `NetRegistry`
     (16-bit ids, static signature), packet writer/reader, `NetSchema` (wire constants: bump
     `PROTOCOL_VERSION` when the wire changes), `NetState`, `NetOptions`.
   - `transport/` `NetTransport` adapter; ENet, WebRTC (+ `NetSignalingClient`), Steam, lag simulator.
-  - `replication/` snapshot buffer, `NetTransform`. `physics/` prop state machine, grabber.
+  - `replication/` snapshot buffer, `NetTransform`, `NetRenderClock` (the adaptive render delay the
+    session keeps per sending peer), `NetPlane` (2D state for plane-locked bodies). `physics/` prop
+    state machine, grabber, `NetBody`. `input/` `NetInput`.
   - `player/` player, animation, spectator. `voice/` TwoVoIP voice. `ui/` HUD and lobby panel.
 - `sample/` warehouse level, first-person player, HUD, `main.gd` (the game: menu, hosting,
   spawning, scoreboard, lobby). `sample/harness/harness.gd` is the first child of Main and fills
-  `Main.opts` from the command line or the URL query, adds `bot.gd` (scripted players for the
-  scenarios) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
+  `Main.opts` from the command line or the URL query (netcode settings too: `--tick-rate`,
+  `--tick-mode`, `--interpolation`, `--delay-ticks`), adds `bot.gd` (scripted players for the
+  scenarios; `--bot=latency` runs `latency_probe.gd`, the input-to-motion probe behind
+  `scenario_latency.sh` / `analyze_latency.py`) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
+  `sample/bodies/` is NetInput + NetBody (side view, pushers and balls); `--bot` adds `bodies_bot.gd`,
+  the player and logger behind `scenario_bodies.sh` / `compare_bodies.py`.
 - `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`), its Node test,
   `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
@@ -39,7 +47,7 @@ godot --headless --path . --editor --quit      # once after adding/renaming clas
 godot --headless --path . -s test/run_tests.gd # unit
 test/run_all.sh                                # everything, with a table (about 6 minutes)
 test/integration/scenario_grab_throw.sh        # one scenario; LAG/LOSS/JITTER env vars
-PORT=47100 test/run_all.sh                     # ENet scenarios listen on PORT + a fixed offset (default 47000)
+PORT=47100 test/run_all.sh                     # every ENet socket (scenarios, in-process and unit tests) is PORT + a fixed offset (default 47000)
 cd infra/signaling && node test/signaling.test.mjs && npx wrangler deploy
 godot --headless --path . --export-release Web build/web/index.html && node tools/serve_web.mjs   # browser build (docs/web-demo.md)
 ```
@@ -68,6 +76,10 @@ second machine for `scenario_crossnet.sh`.
    must select by `"pos"`, not `"t"`.
 10. **ENet**: `create_server(port, max, 0)` (Godot passes channels into the bandwidth slot);
     tune peers only after the handshake (`on_peer_connected` / `on_connected`).
+11. **A live RigidBody3D's node is a physics step old outside physics frames** (the engine copies step
+    results in at the start of the next one). Snapshot writers read `NetEntity.rigid_state(rb)`, and
+    proxies sample through `sample_drawn()` / `render_tick()` so every entity drawn from one peer shows
+    the same tick (the default `roomcode/interpolation = "adaptive"` shares it; "fixed" opts out).
 
 ## Conventions
 

@@ -397,6 +397,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	_w.put_u8(current_level if levels.size() > 0 else NO_LEVEL)
 	_w.put_u16(level_generation)
 	_w.put_u32(registry.static_signature())
+	_w.put_f32(NetSchema.world_bound())   # the peer checks it decodes positions as wide as we encode them
 	send(_w.bytes(), from, NetSchema.CH_EVENT, true)
 	# The peer loads the level (or skips if none) and answers LEVEL_READY; then it gets spawns.
 

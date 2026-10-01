@@ -11,7 +11,9 @@ extends MultiplayerPeerExtension
 ## reached the socket (drawn from the interval since the previous poll read it), not from the poll
 ## that drained it, and it is delivered at the first poll at or after that time plus the delay.
 ## Counting from the drain added a second frame of rounding (about +8 ms at 60 fps).
-## With every setting at zero (`enabled` false) packets pass straight through with no queueing.
+## With every setting at zero (`enabled` false) packets pass straight through with no queueing. An
+## outgoing packet with no delay to add (latency and jitter zero, only loss set) goes straight
+## through too when nothing is queued ahead of it, so it leaves in the frame it was sent.
 ## Packets queued for, or sent to, a peer that has disconnected are dropped (counted in
 ## stats["dropped_gone"]).
 
@@ -151,7 +153,15 @@ func _put_packet_script(p_buffer: PackedByteArray) -> Error:
 		if loss > 0.0 and _rng.randf() < loss:
 			stats["dropped"] += 1
 			return OK
-	var due := _now() + _delay_for(_mode)
+	var delay := _delay_for(_mode)
+	if delay == 0 and _out.is_empty() and not (enabled and _mode == MultiplayerPeer.TRANSFER_MODE_UNRELIABLE and duplicate > 0.0):
+		# Nothing to add and nothing queued ahead of it: send now, as the inner peer would (with
+		# only `loss` set, a host keeps its send timing to the frame).
+		inner.set_target_peer(_target)
+		inner.transfer_channel = _channel
+		inner.transfer_mode = _mode
+		return inner.put_packet(p_buffer)
+	var due := _now() + delay
 	_insert_sorted(_out, [due, _target, _channel, _mode, p_buffer])
 	if enabled and _mode == MultiplayerPeer.TRANSFER_MODE_UNRELIABLE and duplicate > 0.0 and _rng.randf() < duplicate:
 		stats["duplicated"] += 1

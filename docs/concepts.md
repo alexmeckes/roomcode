@@ -13,26 +13,70 @@ One transfer mode per channel so the same layout maps onto WebRTC data channels 
 
 ## Clock
 
-`NetTime` ticks at 30 Hz independent of physics. The host is the reference. Clients ping every
-0.5 s; a pong carries the host's tick, and the client snaps or time-dilates onto it. Snapshot
-buffers keep their own arrival clock: the sender's current tick is estimated as the newest
-snapshot's tick advanced by wall time since it arrived, so render time does not depend on the RTT
-estimate. Proxies render at `stream_tick - 3 ticks` (100 ms), which absorbs jitter and one lost
-packet at 30 Hz. They are placed every rendered frame (`_process`, priority -20, remote players at
--21 so props in their hands follow) with physics interpolation off on the body: the sample is
-already the pose for that frame, and the engine's interpolation on top drew a proxy placed in
-`_physics_process` up to a physics step behind, a frozen rigid proxy up to a network tick. The
-host's own simulation, its copies of remote players (walked with `move_and_slide` so they push
-props) and a client's own held or thrown prop stay in `_physics_process` with interpolation on.
+`NetTime` ticks at `roomcode/tick_rate` (30 Hz by default). The host is the reference. Clients ping
+every 0.5 s; a pong carries the host's `tick_float()`, and the client snaps or time-dilates onto it.
 
-Opt-in, `roomcode/tick_in_physics = true` with `tick_rate` equal to the physics tick rate: the tick
-runs first thing in `_physics_process`, once per physics step, so every snapshot carries exactly one
-step's state, read right after it (on its own clock a tick lands 0 to 1 step after the physics
-step, a phase fixed for the run, and uneven frames carry two ticks per step or none: judder). A
-client cannot stretch a physics step, so its time dilation builds up as a fraction of a tick and
-becomes an added tick (two in one step, when behind) or a skipped one (none in a step, when ahead):
-at most one per 20 steps at the 5% cap, none once aligned. `tick_float()` adds the elapsed fraction
-of the physics step.
+**When a tick goes out** (`roomcode/tick_mode`). `"free"` (the default) runs the tick on its own clock
+in `_process`, independent of physics: on the host a tick lands 0 to 1 physics step after the step
+whose state it carries, a phase fixed for the run, and uneven frames carry two ticks per step or
+none (judder). `"after_physics"` needs the physics rate to be a whole multiple of `tick_rate` (60/60,
+60/30): every tick carries the physics step that completes it and goes out as soon as that step's
+results can be read, first thing in the render frame's `_process` after the step, or at the start of
+the next step (the `physics_frame` signal, before any `_physics_process`) when the frame runs another
+one; no ring of past states is needed and no tick waits for a later step. A client cannot stretch a
+physics step, so its time dilation builds up as a fraction of a tick and becomes an added tick (two
+at once, when behind) or a skipped one (none, when ahead): at most one per 20 ticks at the 5% cap,
+none once aligned. `tick_float()` counts the steps since the tick's step plus the elapsed fraction of
+the current one and never steps back. The older `roomcode/tick_in_physics = true` selects this mode
+(deprecated: it ticked at the start of the next physics frame, a whole step after the state it
+carried). In either mode a rigid body's node only shows a step's result from the start of the next
+physics frame, so snapshots read a live body from the physics server (`NetEntity.rigid_state`), a
+step fresher than the node (0.03 ms more per tick for 200 moving bodies).
+
+**Where proxies are drawn** (`roomcode/interpolation`). `"adaptive"` (the default) draws everything
+from one peer's snapshots at one shared tick, that peer's `NetRenderClock` (`Roomcode.render_tick()`,
+the same value for every caller in a frame): it follows the fastest recent arrivals and stays behind
+them by the smaller of two covers, plus 0.1, plus an underrun-feedback bias, never less than 1.5
+ticks. One cover is 1 tick plus the 98th percentile of how late snapshots come. The other is how old
+the newest snapshot gets for all but 1% of the time: a frame only runs past the data when nothing at
+or after its tick has arrived, and when jitter spans several ticks packets overtake each other, so
+this one is the smaller there (about 0.4 ticks at tick 60 with +-30 ms). The bias rises when over 1%
+of the frames in 2 s were drawn past the newest snapshot and decays after a hold, which doubles only
+when a decay brought the underruns back. The delay starts at `interpolation_delay_ticks` (3), moves
+at bounded rates and never runs backwards. Hitches do not teach it: packets drained after a local
+frame stall do not count as late, a burst after a gap in arrivals counts once, a sender timeline that
+moved later (a host hitch) re-anchors within a few arrivals, and one that moved earlier (a client's
+clock snapping forward, a queue draining) is caught up within a second or two. Custom entities call `sample_drawn()` (or
+sample their buffer at `render_tick()`) to line up with the built-in ones; `drawn_tick` and
+`drawn_mode` say what was drawn. `"fixed"` is the opt-out. Snapshot buffers keep their own arrival
+clock: the sender's current tick is estimated as the newest snapshot's tick advanced by wall time
+since it arrived, so render time does not depend on the RTT estimate. Fixed draws each proxy at its
+buffer's `stream_tick - interpolation_delay_ticks` (3 ticks, 100 ms at 30 Hz), which absorbs jitter
+and one lost packet. That clock snaps whenever an in-order packet disagrees with it by more than a
+tick, backwards too, and only in-order packets move it, so on a jittery link it runs ahead of the
+average path and the drawn world steps back several times a second. In either mode a
+`NetTransform` whose own `interpolation_delay_ticks` is 0 or more keeps that fixed delay, and an
+entity whose peer's clock has no snapshot yet (a pose set by an event) draws the project's
+`interpolation_delay_ticks` behind its own buffer.
+
+Proxies are placed every rendered frame (`_process`, priority -20, remote players at -21 so props in
+their hands follow) with physics interpolation off on the body: the sample is already the pose for
+that frame, and the engine's interpolation on top drew a proxy placed in `_physics_process` up to a
+physics step behind, a frozen rigid proxy up to a network tick. The host's own simulation, its
+copies of remote players (walked with `move_and_slide` so they push props, at the render tick of
+that client's uploads) and a client's own held or thrown prop stay in `_physics_process` with
+interpolation on.
+
+Measured with `test/integration/scenario_latency.sh` (input to drawn motion, pooled runs; `PERF.md`
+has the tables): at tick 60, 40 ms one way, +-15 ms, 2% loss, the host's share fell from 35 ms (free,
+node read) and 28 ms (`tick_in_physics`) to 14 ms with `after_physics`, and input to drawn motion from
+165 and 160 ms to 144 ms. The adaptive render clock draws 13-43 ms closer than the fixed delay (at
+tick 30 on any link up to +-30 ms of jitter, at tick 60 on quiet and +-15 ms links), with underruns
+under 1% and no backward steps, which is why it is the default. The one known tradeoff: at tick 60
+with +-30 ms of jitter it draws about 5 ms further back than the fixed clock (13 ms before the
+staleness cover), whose shortcut costs 1.4% underruns and the world stepping back 7 times a second.
+A game that prefers those 5 ms sets `roomcode/interpolation = "fixed"` (or
+`Roomcode.interpolation = NetRenderClock.FIXED` before hosting or joining).
 
 ## Snapshots
 
@@ -43,6 +87,17 @@ authority for) to the host, which relays the latest state to everyone.
 
 Quantization: position 3×int16 at cm precision, smallest-three quaternion in 7 bytes, velocities
 3×int16 at mm/s. A full rigid state is 25 bytes. A 200-prop tick encodes in 0.47 ms of GDScript.
+A body locked to a plane (`NetBody` or `NetTransform` with `plane`) sends 2D state instead: position
+2×int16 cm (2×int24 when `roomcode/world_bound` is over 327 m), the angle about the plane's normal in
+a u16 (0.0055°), velocity 2×int16 mm/s and angular velocity 1×int16: 12 bytes (`NetTransform`: 10,
+no angular velocity). The depth along the normal and the rotation the node had in `_ready` are the
+same on every peer and never travel, so such a node may only turn about the normal. The errors stay
+inside the 3D state's: at most 0.71 cm, 0.003°, 0.7 mm/s and 0.005 rad/s. The depth is snapped to
+the cm grid in `_ready`. A spawned node gets it from the `SPAWN` position (3×int24 cm when
+`roomcode/world_bound` is over 327 m, 3×int16 otherwise), and the host places the node at that
+decoded position too, so every peer holds the same depth, in a wide world as well. `WELCOME` carries
+the host's `world_bound`: a joining peer on the other side of 327 m would read every position at the
+wrong width, so it pushes an error and leaves with `world_bound_mismatch`.
 
 ## Prop states
 
@@ -70,6 +125,49 @@ broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a 
 When two peers drop in the same frame, ENet has closed both before the session hears of the first;
 `send` skips any peer the transport reports closed, so the first one's cleanup broadcasts (despawns,
 peer list, a game's `peer_left` handlers) never go to the second.
+
+## Host-simulated bodies and input
+
+For physics the players push rather than carry (balls, boulders, see-saw planks, a pusher each
+player drives), the host simulates everything and clients only send input:
+
+- **`NetInput`** (one per session, anywhere under it) sends each client's buttons (a bitfield of up
+  to 32, `actions` in bit order) and optional analog axes (one signed byte each) to the host on the
+  unreliable snapshot channel: `[INPUT][seq u16][n u8][n bit states, newest first][axes]`. The
+  client samples every rendered frame and sends a change at once, repeats it on the next
+  `repeat_ticks` ticks and sends a keepalive every `keepalive_ms`. `seq` advances only on a change,
+  so the `history` (4) states in a packet are the last distinct ones: when packets are lost the
+  host replays the history the next one carries, and a tap that began and ended inside a lost
+  packet still becomes a press edge. The host keeps the newest state per peer (u16 wraparound),
+  refreshes its own input and whatever is due at the start of every physics step, and game code
+  reads `bits(peer)`, `held`, `pressed`, `consume_press` (once per edge, within `press_ttl_ms`) and
+  `axis`. Bots write theirs with `set_bits(peer, bits)` under ids no peer has. A peer that leaves is
+  forgotten; one silent for `timeout_ms` is released. `extra_delay_ms` makes every change take
+  effect later on the host, for blind A/B tests of latency.
+- **`NetBody`** under a `RigidBody3D`: the host streams pose and velocity every tick while it moves
+  (the state after the latest physics step, `NetEntity.rigid_state`), plus the body script's status
+  bytes (`write_status(w)`). Still for `REST_TICKS` ticks, it only sends a keyframe every
+  `rest_keyframe_s`, or at once when the status changes. Clients draw a frozen kinematic proxy at
+  the session's render tick and call `apply_status(status)` with the newest status at or before
+  that tick, so a tint or flag changes in the frame the delayed motion reaches it. When a quiet
+  body moves again the gap is filled with its rest pose (replaced if the real tick was only late).
+  A peer that joins gets every body's state reliably (`BODY_SYNC`), so a body resting away from
+  its level pose is right in the first frame.
+
+Which one: `NetProp` for props players grab, carry and throw (authority moves to the holder and the
+thrower, whose view is the truth); `NetBody` for bodies only the host moves (no grab state machine,
+status bytes, the plane encoding); `NetTransform` for a node the host moves without physics (doors,
+platforms). Host-simulated games want `roomcode/tick_mode = "after_physics"` (each tick leaves right
+after the step it carries) and the default `roomcode/interpolation = "adaptive"`; `sample/bodies/`
+sets the tick mode.
+
+In `sample/bodies/` (five balls and a pusher per player, side view, tick 30,
+`test/integration/scenario_bodies.sh`, 40 ms one way, ±10 ms jitter, 2% upload loss) the clients
+draw every body within 2 cm of where the host had it at the drawn tick in 99.9% of frames (p99
+0.54 cm). A body entry costs 16.7 bytes on the wire with the plane encoding (4 header, 12 state,
+0.7 status on average) against 29.8 in 3D; per body entry received, a guest's whole download was
+18.0 bytes against 30.2 (-40%), 2.8 kB/s per guest with three players. A client's whole upload,
+input included, was about 120 B/s.
 
 ## Players
 
@@ -126,7 +224,8 @@ first is still connected is treated as a new player.
 
 On `HELLO` the host replays every dynamic spawn to the newcomer, then each prop sends what a
 newcomer cannot infer: `GRAB_ACK` for held props, `REST` for resting ones, `RELEASE` with the
-latest streamed state for in-flight ones.
+latest streamed state for in-flight ones. Each `NetBody` sends `BODY_SYNC`: its state and status
+bytes at the current tick.
 
 ## Transport notes
 
@@ -161,9 +260,13 @@ spawns. Snapshots are only sent to peers in the IN_GAME state.
 
 The host encodes every entry once per tick and ranks entries per peer by accumulated priority
 (props by speed, recent interaction and distance to that peer's player; players fixed high). Entries
-that fit under the 1200-byte cap go out; the rest carry their priority into the next tick. In a
-200-box scene with two players shoving through it, about a dozen entries per tick move and nothing
-is deferred; the cap only bites when far more than 40 things move at once.
+that fit under the 1200-byte cap go out; the rest carry their priority into the next tick, and the
+entity hears of it (`snapshot_deferred`): a quiet `NetBody` or a still `NetTransform` keeps sending
+until every peer it was deferred for has its new status or last pose, instead of waiting for a
+keyframe or the next move, and ranks 0 for the peers that already have it (it only fills spare room
+there). An entry the cap could never hold is not sent at all, with an error naming the cap to set.
+In a 200-box scene with two players shoving through it, about a dozen entries per tick move and
+nothing is deferred; the cap only bites when far more than 40 things move at once.
 
 ## Worker limits
 

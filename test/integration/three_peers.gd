@@ -9,7 +9,7 @@ extends SceneTree
 ##    is the engine's and is only reported).
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/three_peers.gd
 
-const PORT := 47413
+var port := NetTest.port(413)   # the PORT environment variable (default 47000) + 413
 const ErrorCapture := preload("res://test/error_capture.gd")
 const SEND_ERRORS := ["Unable to send packet", "Invalid target peer", "isn't currently active"]
 
@@ -57,12 +57,12 @@ func _process(delta: float) -> bool:
 		return _finish()
 	match step:
 		0:
-			var opts := {"port": PORT} if round == 0 else {"port": PORT, "lag_sim": false}
+			var opts := {"port": port} if round == 0 else {"port": port, "lag_sim": false}
 			if host.host(NetENetTransport.new(), opts) != OK:
 				_fail("host failed")
 				return _finish()
-			a.join(NetENetTransport.new(), {"port": PORT, "lag_sim": false})
-			b.join(NetENetTransport.new(), {"port": PORT, "lag_sim": false})
+			a.join(NetENetTransport.new(), {"port": port, "lag_sim": false})
+			b.join(NetENetTransport.new(), {"port": port, "lag_sim": false})
 			_next(1)
 		1:
 			if host.in_game_peers().size() == 2 and a.local_id > 0 and b.local_id > 0 and step_t > 0.5:

@@ -203,7 +203,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if not session.is_host:
 		return   # other clients place remote players in _process
-	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
+	var s := sample_drawn()
 	if s.is_empty():
 		return
 	var target: Vector3 = s["pos"]
@@ -228,7 +228,7 @@ func _process(_delta: float) -> void:
 	_set_proxy_draw(proxy)
 	if not proxy:
 		return
-	var s := buffer.sample(buffer.stream_tick() - NetSchema.interpolation_delay_ticks(), session.time.tick_dt)
+	var s := sample_drawn()
 	if s.is_empty():
 		return
 	body.global_position = s["pos"]

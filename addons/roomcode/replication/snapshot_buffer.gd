@@ -34,8 +34,9 @@ func latest() -> Dictionary:
 	var i := _ticks.size() - 1
 	return {"tick": _ticks[i], "pos": _pos[i], "rot": _rot[i], "lin": _lin[i], "ang": _ang[i]}
 
-## Inserts in tick order; drops duplicates and anything older than the oldest kept entry.
-func push(tick: float, pos: Vector3, rot: Quaternion, lin: Vector3 = Vector3.ZERO, ang: Vector3 = Vector3.ZERO) -> void:
+## Inserts in tick order; drops anything older than the oldest kept entry, and duplicates unless
+## `replace` (then the sample already held at `tick` is overwritten: a guess meeting the real one).
+func push(tick: float, pos: Vector3, rot: Quaternion, lin: Vector3 = Vector3.ZERO, ang: Vector3 = Vector3.ZERO, replace: bool = false) -> void:
 	var n := _ticks.size()
 	if n > 0 and tick <= _ticks[n - 1]:
 		# Out of order: insert in place unless it's a duplicate or too old.
@@ -43,6 +44,8 @@ func push(tick: float, pos: Vector3, rot: Quaternion, lin: Vector3 = Vector3.ZER
 			return
 		for i in range(n - 1, -1, -1):
 			if _ticks[i] == tick:
+				if replace:
+					_pos[i] = pos; _rot[i] = rot; _lin[i] = lin; _ang[i] = ang
 				return
 			if _ticks[i] < tick:
 				_ticks.insert(i + 1, tick); _pos.insert(i + 1, pos); _rot.insert(i + 1, rot)

@@ -11,6 +11,10 @@ extends Node
 ##   --code-file=path (write the room code / lobby id there)  --kick-at=sec  --leave-at=sec
 ##   --change-level-at=sec  --debug-ping  --debug-dispatch  --no-lagsim
 ##   --log-hud  (print the HUD lines every second; the only way to read them in a browser console)
+##   Netcode settings, for comparisons (every peer of a run takes the same): --tick-rate=N
+##   --tick-mode=free|after_physics  --tick-in-physics (the older name of after_physics)
+##   --interpolation=fixed|adaptive  --delay-ticks=N (roomcode/interpolation_delay_ticks)
+##   --bot=latency --latency-role=driver|observer (clients; the host flies the probe prop)
 
 var main: Node
 var opts := {}
@@ -23,6 +27,7 @@ func _ready() -> void:
 	main = get_parent()
 	_parse()
 	main.opts = opts
+	_apply_netcode_settings()
 	if opts.has("world-bound"):
 		ProjectSettings.set_setting("roomcode/world_bound", float(opts["world-bound"]))
 	_kick_at = float(opts.get("kick-at", -1.0))
@@ -40,6 +45,27 @@ func _ready() -> void:
 		b.screenshot_path = String(opts.get("screenshot", ""))
 		b.screenshot_at = float(opts.get("screenshot-at", 4.0))
 		main.add_child.call_deferred(b)
+
+## Netcode settings from the options, before the level (and its entities) load. The session's clock
+## already exists (the autoload is ready first), so it is updated too. Written through set() so a
+## build without a setting ignores it (the latency probe measures older builds with this harness).
+func _apply_netcode_settings() -> void:
+	if opts.has("tick-rate"):
+		var r := int(opts["tick-rate"])
+		ProjectSettings.set_setting("roomcode/tick_rate", r)
+		Roomcode.time.tick_rate = r
+		Roomcode.time.tick_dt = 1.0 / float(r)
+	if opts.has("delay-ticks"):
+		ProjectSettings.set_setting("roomcode/interpolation_delay_ticks", int(opts["delay-ticks"]))
+	if opts.has("tick-mode"):
+		ProjectSettings.set_setting("roomcode/tick_mode", String(opts["tick-mode"]))
+		Roomcode.time.set("tick_mode", String(opts["tick-mode"]))
+	if opts.has("tick-in-physics"):
+		ProjectSettings.set_setting("roomcode/tick_in_physics", true)
+		Roomcode.time.set("tick_in_physics", true)
+	if opts.has("interpolation"):
+		ProjectSettings.set_setting("roomcode/interpolation", String(opts["interpolation"]))
+		Roomcode.set("interpolation", String(opts["interpolation"]))
 
 ## `--key=value` and `--flag` from the command line; `?key=value&flag` from the URL on the web.
 func _parse() -> void:

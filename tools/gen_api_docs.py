@@ -13,7 +13,7 @@ for f in files:
         if l.startswith("class_name "): cname = l.split()[1]; continue
         if l.startswith("extends "): extends = l.split()[1]; continue
         if l.startswith("## "):
-            if cname and not signals and not funcs and not exports and i < 40 and not pending and all(x.startswith("## ") or x.startswith("class_name") or x.startswith("extends") or x == "" for x in lines[:i]):
+            if cname and not signals and not funcs and not exports and i < 60 and not pending and all(x.startswith("## ") or x.startswith("class_name") or x.startswith("extends") or x == "" for x in lines[:i]):
                 cdoc.append(l[3:])
             else:
                 pending.append(l[3:])
@@ -25,10 +25,10 @@ for f in files:
             sig = m.group(1) + (m.group(2) or "()")
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
             signals.append((sig, " ".join(pending) or trailing)); pending = []; continue
-        m = re.match(r"^@export[^ ]* var (\w+)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
+        m = re.match(r"^@export\w*(?:\((?:\"[^\"]*\"|[^)\"])*\))?\s+var (\w+)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
         if m:
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""
-            exports.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip(), " ".join(pending) or trailing)); pending = []; continue
+            exports.append((m.group(1), (m.group(2) or "").strip(), m.group(3).strip().rstrip(":").strip(), " ".join(pending) or trailing)); pending = []; continue
         m = re.match(r"^(?:static )?var ([a-z]\w*)(?::\s*([\w\[\]]+))?\s*(?::=|=)?\s*([^#]*)", l)
         if m:
             trailing = l.split("##", 1)[1].strip() if "##" in l else ""

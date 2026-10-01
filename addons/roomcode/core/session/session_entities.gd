@@ -27,7 +27,9 @@ func find_player(peer: int) -> NetPlayer:
 func _level() -> Node:
 	return level_root if level_root else get_tree().current_scene
 
-## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity.
+## Host only. Instantiates spawnable_scenes[scene_index] for everyone. Returns the entity. Every peer,
+## the host included, places it at `position` as SPAWN carries it: on the cm grid (put_pos rounding),
+## and inside +-327.67 m unless roomcode/world_bound is wider (NetSchema.wide_positions).
 func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArray = PackedByteArray()) -> NetEntity:
 	if not is_host:
 		push_error("roomcode: only the host spawns")
@@ -35,6 +37,11 @@ func spawn(scene_index: int, owner: int, position: Vector3, args: PackedByteArra
 	if spawnable_scenes.is_empty():
 		push_error("roomcode: spawn() but `spawnable_scenes` is empty; list your player/prop scenes there (the index is what goes on the wire)")
 		return null
+	# Start from exactly what clients decode, so whatever _ready derives from it (a plane-locked
+	# entity's snapped depth, say) comes out the same on every peer.
+	var q := NetPacketWriter.new()
+	q.put_pos(position, NetSchema.wide_positions())
+	position = NetPacketReader.new(q.bytes()).get_pos(NetSchema.wide_positions())
 	var id := registry.alloc_dynamic_id()
 	var e := _instantiate(scene_index, id, owner, position, args)
 	_dynamic[id] = {"scene": scene_index, "owner": owner, "pos": position, "args": args}
@@ -61,7 +68,8 @@ func _spawn_packet(id: int) -> PackedByteArray:
 	w.put_u16(id)
 	w.put_u8(d["scene"])
 	w.put_u32(d["owner"])
-	w.put_pos(d["pos"])
+	# int24 per axis in a wide world: a plane-locked entity's depth comes only from here.
+	w.put_pos(d["pos"], NetSchema.wide_positions())
 	w.put_bytes(d["args"])
 	var e = registry.get_entity(id)
 	if e:
@@ -99,7 +107,7 @@ func _on_spawn(from: int, r: NetPacketReader) -> void:
 	var id := r.get_u16()
 	var scene_index := r.get_u8()
 	var owner := r.get_u32()
-	var pos := r.get_pos()
+	var pos := r.get_pos(NetSchema.wide_positions())
 	var args := r.get_bytes()
 	if registry.has(id):
 		return

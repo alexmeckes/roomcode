@@ -3,16 +3,18 @@ extends SceneTree
 ## on (as in the project). A host and a client session in one process over localhost ENet; the host
 ## moves a NetTransform, a NetProp (a RigidBody3D coasting at 3 m/s) and its own NetPlayer at 3 m/s.
 ## On the client, a probe that runs after every other _process each rendered frame compares where
-## each proxy is drawn with the pose its buffer gives for this frame's render tick. Drawn: what
+## each proxy is drawn with the pose its buffer gives for the render tick it was drawn at this frame
+## (NetEntity.drawn_tick). Drawn: what
 ## SceneTreeFTI hands the renderer at the end of the frame, that is the engine's interpolation for
 ## this frame (get_global_transform_interpolated) for an interpolated body, else the body's
 ## transform once every _process has run. Placing proxies in _physics_process drew them up to a
 ## physics step behind, a rigid proxy up to a network tick (centimetres at this speed); placed every
 ## frame with interpolation off they must match to within 2 mm. The host's copies keep physics
-## interpolation.
+## interpolation. The host's snapshots of the coasting prop, written in _process, must carry the
+## physics server's pose (its latest step), not the node's (a step, 5 cm, behind).
 ## Exit 0 on success, 1 on failure. Run: godot --headless --path . -s test/integration/proxy_draw.gd
 
-const PORT := 47415
+var port := NetTest.port(415)   # the PORT environment variable (default 47000) + 415
 const SPEED := 3.0
 
 class Probe extends Node:
@@ -26,10 +28,11 @@ class Probe extends Node:
 		for pair in entities:
 			var label: String = pair[0]
 			var e: NetEntity = pair[1]
-			if e.buffer.size() < 2:
+			if e.buffer.size() < 2 or e.drawn_tick < 0.0:
 				continue
-			var delay := float(NetSchema.interpolation_delay_ticks())
-			var s := e.buffer.sample(e.buffer.stream_tick() - delay, e.session.time.tick_dt)
+			# The pose for the tick it was drawn at this frame (NetEntity.drawn_tick): recomputing the
+			# render tick here would see a later time than the proxy did, off by the speed times the gap.
+			var s := e.buffer.sample(e.drawn_tick, e.session.time.tick_dt)
 			# get_global_transform_interpolated() is the frame-start pass; a body that is not
 			# interpolated is drawn where it stands after _process (the frame-end pass).
 			var interpolated := e.body.is_physics_interpolated_and_enabled()
@@ -46,6 +49,8 @@ var client_nodes := {}
 var probe: Probe
 var t := 0.0
 var started := false
+var prop_fresh := 0
+var prop_stale := 0
 
 func _build(n: String, nodes: Dictionary) -> NetSession:
 	# Each peer in its own 3D world, as in its own process: the host's live box must not collide
@@ -115,6 +120,22 @@ func _initialize() -> void:
 	root.add_child(probe)
 	for k in ["transform", "prop", "player"]:
 		probe.entities.append([k, client_nodes[k]])
+	host.time.ticked.connect(_check_prop_snapshot)   # after the session's handler: the tick is written
+
+## The host's prop entry, written again as the session wrote it for this tick.
+func _check_prop_snapshot(tick: int) -> void:
+	var np := host_nodes["prop"] as NetProp
+	if not host.active or Engine.is_in_physics_frame() or not np.should_send_from_host():
+		return
+	var w := NetPacketWriter.new()
+	np.write_snapshot(w, tick)
+	var r := NetPacketReader.new(w.bytes())
+	r.get_u8()
+	var x: float = (r.get_body_state()[0] as Vector3).x
+	if absf(x - (NetEntity.rigid_state(np.rb)[0] as Vector3).x) < 0.006:
+		prop_fresh += 1
+	elif absf(x - np.rb.global_position.x) < 0.006:
+		prop_stale += 1
 
 func _physics_process(delta: float) -> bool:
 	if not started:
@@ -128,9 +149,9 @@ func _physics_process(delta: float) -> bool:
 func _process(delta: float) -> bool:
 	if not started:
 		started = true
-		if host.host(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) != OK:
+		if host.host(NetENetTransport.new(), {"port": port, "lag_sim": false}) != OK:
 			return _done(["host failed"])
-		client.join(NetENetTransport.new(), {"port": PORT, "latency_ms": 30.0})
+		client.join(NetENetTransport.new(), {"port": port, "latency_ms": 30.0})
 		((host_nodes["prop"] as NetProp).body as RigidBody3D).linear_velocity = Vector3(SPEED, 0, 0)
 	t += delta
 	(host_nodes["transform"] as NetTransform).body.global_position = Vector3(SPEED * t, 0, 0)
@@ -156,6 +177,9 @@ func _process(delta: float) -> bool:
 		var host_body: Node3D = (host_nodes[k] as NetEntity).body
 		if not host_body.is_physics_interpolated_and_enabled():
 			fails.append("%s: the host's copy lost physics interpolation" % k)
+	print("proxy draw: host prop snapshots %d with the latest step, %d a step old" % [prop_fresh, prop_stale])
+	if prop_fresh < 50 or prop_stale > 0:
+		fails.append("the host's prop snapshots carry the node's pose, a step old (%d fresh, %d stale)" % [prop_fresh, prop_stale])
 	return _done(fails)
 
 func _done(fails: Array[String]) -> bool:

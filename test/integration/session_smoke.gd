@@ -3,7 +3,7 @@ extends SceneTree
 ## The host moves a Node3D; the client must follow it through NetTransform with a small lag.
 ## Exit 0 on success, 1 on failure/timeout. Run: godot --headless --path . -s test/integration/session_smoke.gd
 
-const PORT := 47411
+var port := NetTest.port(411)   # the PORT environment variable (default 47000) + 411
 var host: NetSession
 var client: NetSession
 var host_mover: Node3D
@@ -34,8 +34,8 @@ func _initialize() -> void:
 var _started := false
 func _start() -> void:
 	_started = true
-	assert(host.host(NetENetTransport.new(), {"port": PORT, "lag_sim": false}) == OK)
-	assert(client.join(NetENetTransport.new(), {"port": PORT, "latency_ms": 60.0}) == OK)
+	assert(host.host(NetENetTransport.new(), {"port": port, "lag_sim": false}) == OK)
+	assert(client.join(NetENetTransport.new(), {"port": port, "latency_ms": 60.0}) == OK)
 
 func _fail(msg: String) -> void:
 	print("FAIL: " + msg)
@@ -67,7 +67,8 @@ func _process(delta: float) -> bool:
 		var rtt := client.time.rtt_ms
 		var static_id: int = client_mover.get_node("NetTransform").net_id
 		print("smoke: client lag mean=%.3f m (min %.3f max %.3f) rtt=%.0f ms static_id=%d host_tick=%d client_tick=%d" % [mean, mn, mx, rtt, static_id, host.time.tick, client.time.tick])
-		# Expected lag: 60 ms latency + 100 ms interpolation delay at 1 m/s = ~0.16 m. Allow slack.
+		# Expected lag: 60 ms latency + the render delay (adaptive, the default: from 3 ticks, 100 ms,
+		# falling towards the 1.5-tick floor on this quiet link) at 1 m/s = 0.11-0.16 m. Allow slack.
 		if samples.size() < 30:
 			_fail("too few samples"); return true
 		if mean < 0.08 or mean > 0.45:

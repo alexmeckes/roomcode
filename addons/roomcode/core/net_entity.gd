@@ -10,7 +10,12 @@ var body: Node3D           ## the parent, when it is a Node3D (props, players, t
 var node: Node             ## the parent, whatever it is (state on a plain Node works too)
 var buffer := NetSnapshotBuffer.new()
 var last_snapshot_tick := -1
+## Proxies: the render tick this entity was last placed at (sample_drawn), -1 before the first.
+var drawn_tick := -1.0
+## Proxies: how the buffer sampled at drawn_tick: "interp", "extrap" or "hold" ("" before the first).
+var drawn_mode := ""
 var _proxy_draw := false
+static var _physics_threaded := -1
 var _saved_interpolation := Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 
 func _ready() -> void:
@@ -57,6 +62,13 @@ func send_priority(_to_peer: int) -> float:
 func write_snapshot(_w: NetPacketWriter, _tick: int) -> void:
 	pass
 
+## The byte cap left the entry write_snapshot wrote at `tick` out of `peer`'s packet. It goes out on a
+## later tick, with more priority, while the entity stays a candidate: one that stops sending once it
+## has sent (NetBody at rest, a still NetTransform) must stay one until that peer has it, and should
+## rank 0 in send_priority for the peers that have it already.
+func snapshot_deferred(_peer: int, _tick: int) -> void:
+	pass
+
 ## Consume exactly the bytes written by write_snapshot on the sending peer.
 func read_snapshot(_from: int, _tick: int, _r: NetPacketReader) -> void:
 	pass
@@ -76,6 +88,52 @@ func write_spawn_state(_w: NetPacketWriter) -> void:
 ## Counterpart of write_spawn_state on the receiving peer.
 func read_spawn_state(_r: NetPacketReader) -> void:
 	pass
+
+## [position, rotation, linear velocity, angular velocity] of a rigid body after its latest physics
+## step. Outside a physics frame a live body's node still shows the step before (the engine copies
+## step results into the nodes at the start of the next physics frame), so a snapshot written in
+## _process from the node carries state a step old; the physics server already has the step's result.
+## A frozen body is moved through its node, so it is read from there, and so is every body when
+## physics runs on its own thread (physics/3d/run_on_separate_thread: a server read would wait for it).
+static func rigid_state(rb: RigidBody3D) -> Array:
+	if _physics_threaded < 0:
+		_physics_threaded = 1 if bool(ProjectSettings.get_setting("physics/3d/run_on_separate_thread", false)) else 0
+	if rb.freeze or not rb.is_inside_tree() or _physics_threaded == 1:
+		return [rb.global_position, rb.global_basis.get_rotation_quaternion(), rb.linear_velocity, rb.angular_velocity]
+	var rid := rb.get_rid()
+	var xf: Transform3D = PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	return [xf.origin, xf.basis.get_rotation_quaternion(),
+		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY) as Vector3,
+		PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY) as Vector3]
+
+## The peer whose snapshots fill this entity's buffer: the host (1) on a client; on the host, the
+## owner (NetProp: the releaser whose throw it replays).
+func stream_source() -> int:
+	if session == null or not session.is_host:
+		return 1
+	return owner_peer
+
+## The tick to draw this entity at now. With NetSession.interpolation "adaptive" (the default), the
+## session's render tick for stream_source() (the same for every entity drawn from that peer this
+## frame); with "fixed", or before that clock has a snapshot, the buffer's own arrival clock minus
+## roomcode/interpolation_delay_ticks.
+func render_tick() -> float:
+	if session and session.interpolation == NetRenderClock.ADAPTIVE:
+		var rt := session.render_tick(stream_source())
+		if rt >= 0.0:
+			return rt
+	return buffer.stream_tick() - float(NetSchema.interpolation_delay_ticks())
+
+## Sample the buffer at render_tick() and remember drawn_tick and drawn_mode: what NetProp,
+## NetPlayer and NetTransform place their proxies with, and what a custom entity should use. Returns
+## {pos, rot, lin, ang, mode}, or {} while the buffer is empty.
+func sample_drawn() -> Dictionary:
+	var rt := render_tick()
+	var s := buffer.sample(rt, session.time.tick_dt)
+	if not s.is_empty():
+		drawn_tick = rt
+		drawn_mode = String(s["mode"])
+	return s
 
 ## True while the body is a remote proxy that this entity places itself. NetProp, NetPlayer and
 ## NetTransform place proxies every rendered frame, in _process (priority -20, before game code),
