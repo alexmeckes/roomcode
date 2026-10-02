@@ -109,6 +109,7 @@ func _on_ticked(tick: int) -> void:
 	var r := NetPacketReader.new(w.bytes())
 	if r.get_u8() != NetSchema.PropEntry.BODY:
 		return
+	r.get_u32()   # host-issued ownership epoch
 	var st := r.get_body_state()
 	var pos: Vector3 = st[0]
 	var us := now_us()

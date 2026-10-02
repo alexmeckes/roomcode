@@ -131,6 +131,7 @@ func _check_prop_snapshot(tick: int) -> void:
 	np.write_snapshot(w, tick)
 	var r := NetPacketReader.new(w.bytes())
 	r.get_u8()
+	r.get_u32()   # host-issued ownership epoch
 	var x: float = (r.get_body_state()[0] as Vector3).x
 	if absf(x - (NetEntity.rigid_state(np.rb)[0] as Vector3).x) < 0.006:
 		prop_fresh += 1
