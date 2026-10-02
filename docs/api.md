@@ -301,7 +301,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 
 **Constants**
 
-- `PROTOCOL_VERSION` = `7`
+- `PROTOCOL_VERSION` = `8`
 - `CH_RPC` = `0` — Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 - `CH_SNAPSHOT` = `1`
 - `CH_EVENT` = `2`
@@ -649,19 +649,21 @@ own hold and its own throw stay in _physics_process.
 **Methods**
 
 - `kind() -> int` — NetSchema.Kind.PROP.
+- `write_spawn_state(w: NetPacketWriter) -> void` — Spawned props carry their epoch and authoritative state in SPAWN too.
+- `read_spawn_state(r: NetPacketReader) -> void` — Apply the host's initial prop descriptor.
 - `is_held_locally() -> bool` — This peer holds it alone (HELD with us as holder).
 - `is_held_by(peer: int) -> bool` — True when this peer is carrying the prop, alone or together.
 - `is_authority_local() -> bool` — This peer simulates it right now (host, a holder, or the releaser during RELEASED).
-- `request_grab(hand: Node3D) -> bool` — Returns true if the grab was applied locally (optimistically on clients).
-- `release(lin: Vector3, ang: Vector3 = Vector3.ZERO) -> void` — Release with world-space velocities. The releaser authors the release frame and keeps simulating.
-- `handle_event(type: int, from: int, r: NetPacketReader) -> void` — GRAB / GRAB_ACK / GRAB_DENIED / RELEASE / REST / RELEASE_END / HANDBACK / COHOLD_*; see the class doc. A state an event carries enters the buffer at the event's tick (the sender's timeline, which its snapshots share), not this peer's clock, which runs a one-way trip ahead of the arriving stream: the proxy would be drawn gliding toward a pose placed in the stream's future.
-- `on_peer_left(peer: int) -> void` — Host: a holder or releaser dropped; take the prop back from the last known state.
+- `request_grab(hand: Node3D) -> bool` — Returns true if the grab was applied locally (optimistically on clients). Each request gets an independent id; a quick release/regrab may precede its ACK, but uploads wait for the latest grant.
+- `release(lin: Vector3, ang: Vector3 = Vector3.ZERO) -> void` — Release immediately, even before GRAB_ACK. Reliable commands name the request; the host resolves them in GRAB/RELEASE/RELEASE_END order. Unreliable BODY uploads require the acknowledged epoch.
+- `handle_event(type: int, from: int, r: NetPacketReader) -> void` — Client commands use request ids on the ordered reliable channel. Host controls carry a complete authoritative descriptor and host epoch; correlation and epoch checks precede all state changes.
+- `on_peer_left(peer: int) -> void` — Host: remove disconnected holders or revoke a departed releaser's grant.
 - `stream_source() -> int` — The host replays a released prop from its releaser's uploads; a client draws the host's stream.
 - `send_priority(to_peer: int) -> float` — Fast, recently touched and near the receiving peer's player ranks higher under the byte cap.
 - `should_send_from_host() -> bool` — Streams while host-simulated, co-held, or relaying a releaser.
-- `should_send_from_client() -> bool` — Streams while this peer is the releaser or a co-holder (hand target).
-- `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [subtype u8][body state 25 B] or [COHOLD_TARGET][hand pos 6 B]. A live body is read from the physics server (NetEntity.rigid_state): its latest step, which the node only shows a frame later.
-- `read_snapshot(from: int, tick: int, r: NetPacketReader) -> void` — Host: releaser state or a holder's hand target. Client: the host's stream into the buffer.
+- `should_send_from_client() -> bool` — Only a confirmed grant can author uploads. A newer optimistic request immediately invalidates it.
+- `write_snapshot(w: NetPacketWriter, _tick: int) -> void` — [BODY u8][grant epoch u32][body state 25 B], or [COHOLD_TARGET u8][holder token u32][hand pos 6 B].
+- `read_snapshot(from: int, tick: int, r: NetPacketReader) -> void` — Reject a stale grant before changing ticks, relay state, targets, or interpolation buffers.
 
 ## NetAnimation
 

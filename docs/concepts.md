@@ -104,8 +104,9 @@ wrong width, so it pushes an error and leaves with `world_bound_mismatch`.
 - **AT_REST** host owns; body asleep after 16 still frames; one reliable `REST` on entry, then zero bandwidth.
 - **SIMULATING** host simulates and streams; peers move a frozen-kinematic proxy from the buffer.
 - **HELD** holder owns. The grab is optimistic on the client (instant reparent to the hand) with a
-  reliable `GRAB` to the host; the host answers `GRAB_ACK` to everyone else or `GRAB_DENIED` if
-  someone already holds it. Nothing is streamed for a held prop; it rides the holder's hand on every peer.
+  reliable `GRAB` with a peer-scoped request id to the host; the host answers every accepted
+  request with `GRAB_ACK` to everyone, including the requester, or sends a correlated
+  `GRAB_DENIED` with the current authoritative state if someone else holds it. Nothing is streamed for a held prop; it rides the holder's hand on every peer.
 - **CO_HELD** heavy props (`NetProp.heavy`): the host keeps simulating and applies one spring-damper
   per holder toward that holder's hand, so two or more players carry the box between them
   (R.E.P.O.'s loop). Holders stream their hand position in their snapshot; letting go sends a small
@@ -117,8 +118,32 @@ wrong width, so it pushes an error and leaves with `world_bound_mismatch`.
   6 s safety timeout lets the host take over a body that never rests (`HANDBACK`), with a short
   visual blend on the releaser.
 
-Every host event carries the host tick and fences the snapshot stream, so a late unreliable
-snapshot can never undo a reliable event.
+Prop ownership uses a host-issued 32-bit epoch. An ordinary grab grant remains valid through its
+throw; a new grant or host takeover advances the epoch. A BODY snapshot carries this epoch and is
+accepted only for the current grant and sender, before any relay state or interpolation buffer is
+changed. Host controls establish the epoch reliably; a snapshot with an unknown epoch cannot establish
+ownership. Ticks still order samples within one grant and fence its reliable state changes.
+
+Each peer numbers its grab requests independently. Reliable GRAB, RELEASE, and RELEASE_END commands
+name that request, so a quick throw, stop, and regrab can reach the host before the first acknowledgment
+returns. The host processes these commands in their channel order and resolves release/end only against
+the currently granted request and peer. An optimistic client keeps its latest hand/release intent until
+that request receives a correlated acceptance or rejection, and suppresses BODY uploads until its grant
+is confirmed. An older reply cannot undo a newer attempt; accepting a request already released locally
+does not reattach the prop. A rejection supplies authoritative state for reconciliation. While a request
+is pending, the client discards unrelated host controls and snapshots; the complete response and
+subsequent ordered host controls restore the authoritative timeline.
+
+Each co-holder has its own host-issued token and request id. Adding or removing another holder advances
+the canonical prop epoch but preserves surviving holders' tokens. Targets require the current sender's
+membership token and an increasing tick. Release names that holder's request on the reliable channel, so
+an old target cannot affect a new membership even when the same peer rejoins. Local release is not undone
+by the delayed acknowledgment of that same request.
+
+Epochs wrap modulo 2^32; request ids do too, skipping zero (the no-request sentinel). Newness uses modular
+half-range comparison, and authority writes use exact token equality. The protocol assumes no unresolved
+request or stale packet survives 2^31 grants/requests. Session termination resets local intent and grant
+tracking; level-generation fencing is a separate boundary.
 
 Holder or releaser disconnect: the host takes the prop back from the last known state and
 broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a crash is noticed fast.
@@ -222,10 +247,13 @@ first is still connected is treated as a new player.
 
 ## Late join
 
-On `HELLO` the host replays every dynamic spawn to the newcomer, then each prop sends what a
-newcomer cannot infer: `GRAB_ACK` for held props, `REST` for resting ones, `RELEASE` with the
-latest streamed state for in-flight ones. Each `NetBody` sends `BODY_SYNC`: its state and status
-bytes at the current tick.
+After the newcomer answers `LEVEL_READY`, the host replays dynamic spawns. Every prop sends
+`PROP_SYNC`, including a simulating prop, to initialize its epoch and authoritative state before its
+snapshots can be accepted. Spawned props also include this descriptor in their SPAWN state. The descriptor
+contains the host tick/epoch, a subject peer/request for replies or handback, state, holder, authority peer,
+ordinary grant request, rigid state, and co-holder peer/request/token list. Grab replies, rejection, release,
+rest, handback, and cohold updates use the same descriptor. Each `NetBody` sends `BODY_SYNC`: its state and
+status bytes at the current tick.
 
 ## Transport notes
 

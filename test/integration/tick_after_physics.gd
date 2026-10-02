@@ -112,6 +112,7 @@ func _check_prop_snapshot(tick: int) -> void:
 	host_prop.write_snapshot(w, tick)
 	var r := NetPacketReader.new(w.bytes())
 	r.get_u8()
+	r.get_u32()   # host-issued ownership epoch
 	var x: float = (r.get_body_state()[0] as Vector3).x
 	var server_x: float = (NetEntity.rigid_state(host_prop.rb)[0] as Vector3).x
 	var node_x := host_prop.rb.global_position.x

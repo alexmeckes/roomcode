@@ -1,7 +1,7 @@
 class_name NetSchema
 ## Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSION.
 
-const PROTOCOL_VERSION := 7   # 7: INPUT (NetInput), BODY_SYNC and Kind.BODY (NetBody), 2D states, wide SPAWN position, world_bound in WELCOME
+const PROTOCOL_VERSION := 8   # 8: host-issued prop epochs, correlated grab replies, cohold grant tokens and PROP_SYNC
 
 ## Channel layout. One transfer mode per channel so it maps onto WebRTC data channels.
 const CH_RPC := 0        # Godot @rpc traffic
@@ -28,10 +28,10 @@ enum Packet {
 	RELEASE = 23,
 	REST = 24,
 	COHOLD_TARGET = 25,
-	RELEASE_END = 26,   # releaser -> host: my thrown prop came to rest here, take it back
-	HANDBACK = 27,      # host -> releaser: I am taking the prop back from this state
-	COHOLD_UPDATE = 28, # host -> all: [u8 count][u16 holder ids...] for a heavy prop
-	COHOLD_RELEASE = 29,# holder -> host: let go of a heavy prop, with a velocity hint
+	RELEASE_END = 26,   # releaser -> host: [tick u32][request u32][pos][quat]
+	HANDBACK = 27,      # host -> releaser: canonical prop descriptor, naming the retired request
+	COHOLD_UPDATE = 28, # host -> all: canonical prop descriptor, including per-holder request/token
+	COHOLD_RELEASE = 29,# holder -> host: [tick u32][request u32][velocity hint]
 	LEVEL_CHANGE = 30,   # host -> all: [u8 index][u16 generation]
 	LEVEL_READY = 31,    # client -> host: [u16 generation]
 	LATE_JOIN = 32,
@@ -39,6 +39,7 @@ enum Packet {
 	STATE_REQUEST = 35, # client -> host: same body; applied if the host's validate callback allows
 	ANIM_TRIGGER = 36,  # owner -> host -> all: [string name] one-shot animation (NetAnimation)
 	BODY_SYNC = 37,     # host -> one: [u32 tick][state][status bytes] a NetBody's state for a peer that joined
+	PROP_SYNC = 38,     # host -> one: canonical prop descriptor, even when SIMULATING (epoch bootstrap)
 	EVENT = 39,         # named event: [u32 origin][u32 to][string name][bytes args]
 	VOICE = 40,
 	INPUT = 41,         # client -> host, CH_SNAPSHOT: [u16 seq][u8 n][n x bits, newest first][axes s8] (NetInput)
@@ -46,7 +47,7 @@ enum Packet {
 
 ## Entity-scoped event ranges: dispatched straight to the entity named by the u16 after the type.
 static func is_entity_event(type: int) -> bool:
-	return (type >= Packet.GRAB and type <= Packet.COHOLD_RELEASE) or (type >= Packet.STATE_SET and type <= Packet.BODY_SYNC)
+	return (type >= Packet.GRAB and type <= Packet.COHOLD_RELEASE) or (type >= Packet.STATE_SET and type <= Packet.PROP_SYNC)
 
 ## Prop snapshot entry subtypes (first byte of a PROP entry body).
 enum PropEntry { BODY = 0, COHOLD_TARGET = 1 }
