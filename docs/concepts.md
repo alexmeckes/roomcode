@@ -299,8 +299,9 @@ nothing is deferred; the cap only bites when far more than 40 things move at onc
 ## Worker limits
 
 Rooms are capped (`/create?max=N`, default 8). Refusals arrive as a message on an accepted socket,
-`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited`, so the
-client can show why. Per-IP fixed windows (30 creates and 120 joins a minute) live in a `Limiter`
+`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited`, then a close
+4004 carrying the same reason, so the client can show why. Desktop Godot discards a message that
+arrives in the same poll as the close, so `NetSignalingClient` falls back to the close reason. Per-IP fixed windows (30 creates and 120 joins a minute) live in a `Limiter`
 Durable Object; a socket sending more than 60 messages a second or a message over 16 KB is kicked.
 
 ## Voice

@@ -16,6 +16,7 @@ signal disconnected(code: int)
 var _ws := WebSocketPeer.new()
 var _done := false
 var _ever_open := false
+var _refused := false  # an {t:"error"} frame already said why
 
 func connect_create(url: String, app_key: String = "", max_peers: int = 8) -> Error:
 	var q := "?max=%d" % max_peers
@@ -54,6 +55,11 @@ func poll() -> void:
 				_handle(d)
 	elif st == WebSocketPeer.STATE_CLOSED:
 		_done = true
+		# A refusal is an error frame, then close 4004 with the same reason. When both arrive in one
+		# poll (usual on desktop) WebSocketPeer discards the frame with the socket, so the close reason
+		# is the only copy left; the web build reads the frame first.
+		if _ws.get_close_code() == 4004 and not _refused:
+			closed.emit(_ws.get_close_reason())
 		disconnected.emit(_ws.get_close_code())
 
 func _handle(d: Dictionary) -> void:
@@ -78,4 +84,5 @@ func _handle(d: Dictionary) -> void:
 			closed.emit(String(d.get("reason", "")))
 		"error":
 			# Refused before joining: no_such_room, host_left, room_full, rate_limited.
+			_refused = true
 			closed.emit(String(d.get("reason", "error")))
