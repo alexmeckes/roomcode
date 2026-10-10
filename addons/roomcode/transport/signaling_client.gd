@@ -16,7 +16,7 @@ signal disconnected(code: int)
 var _ws := WebSocketPeer.new()
 var _done := false
 var _ever_open := false
-var _refused := false  # an {t:"error"} frame already said why
+var _explained := false  # a kicked, closed or error frame said why, or we closed it ourselves
 
 func connect_create(url: String, app_key: String = "", max_peers: int = 8) -> Error:
 	var q := "?max=%d" % max_peers
@@ -35,6 +35,7 @@ func send(d: Dictionary) -> void:
 		_ws.send_text(JSON.stringify(d))
 
 func close() -> void:
+	_explained = true
 	var st := _ws.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN or st == WebSocketPeer.STATE_CONNECTING:
 		_ws.close()
@@ -55,11 +56,17 @@ func poll() -> void:
 				_handle(d)
 	elif st == WebSocketPeer.STATE_CLOSED:
 		_done = true
-		# A refusal is an error frame, then close 4004 with the same reason. When both arrive in one
-		# poll (usual on desktop) WebSocketPeer discards the frame with the socket, so the close reason
-		# is the only copy left; the web build reads the frame first.
-		if _ws.get_close_code() == 4004 and not _refused:
-			closed.emit(_ws.get_close_reason())
+		# The Worker sends a frame saying why, then closes with a matching code. When both arrive in
+		# one poll (usual on desktop) WebSocketPeer discards the frame with the socket, so the code is
+		# the only copy left; the web build reads the frame first.
+		if not _explained:
+			match _ws.get_close_code():
+				4000, 4005:  # kicked by the host, kicked for flooding
+					kicked.emit()
+				4002:
+					closed.emit("host_left")
+				4004:  # refused; the close reason is the error frame's reason
+					closed.emit(_ws.get_close_reason())
 		disconnected.emit(_ws.get_close_code())
 
 func _handle(d: Dictionary) -> void:
@@ -79,10 +86,12 @@ func _handle(d: Dictionary) -> void:
 		"ice":
 			ice_received.emit(int(d["from"]), String(d.get("mid", "")), int(d.get("index", 0)), String(d["sdp"]))
 		"kicked":
+			_explained = true
 			kicked.emit()
 		"closed":
+			_explained = true
 			closed.emit(String(d.get("reason", "")))
 		"error":
 			# Refused before joining: no_such_room, host_left, room_full, rate_limited.
-			_refused = true
+			_explained = true
 			closed.emit(String(d.get("reason", "error")))

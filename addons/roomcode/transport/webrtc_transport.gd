@@ -104,6 +104,8 @@ func leave() -> void:
 	_pending_ice.clear()
 	super.leave()
 
+# Bound methods here and in _new_connection, not lambdas: a lambda holds the transport, so signaling
+# or a connection keeping one would keep the transport alive after it is dropped.
 func _connect_signals() -> void:
 	signaling.created.connect(_on_created)
 	signaling.joined.connect(_on_joined)
@@ -112,14 +114,17 @@ func _connect_signals() -> void:
 	signaling.offer_received.connect(_on_offer)
 	signaling.answer_received.connect(_on_answer)
 	signaling.ice_received.connect(_on_ice)
-	signaling.kicked.connect(func(): _fail("kicked"))
-	signaling.closed.connect(func(reason: String): _fail(reason if reason != "" else "room_closed"))
+	signaling.kicked.connect(_fail.bind("kicked"))
+	signaling.closed.connect(_on_signaling_closed)
 	signaling.disconnected.connect(_on_signaling_disconnected)
 
 func _fail(reason: String) -> void:
 	failed.emit(reason)
 	if peer:
 		peer.close()
+
+func _on_signaling_closed(reason: String) -> void:
+	_fail(reason if reason != "" else "room_closed")
 
 func _on_signaling_disconnected(code: int) -> void:
 	# Losing signaling before the data channels exist means the join failed. Afterwards the game
@@ -157,20 +162,27 @@ func _new_connection(remote: int) -> WebRTCPeerConnection:
 	if err != OK:
 		push_error("roomcode: WebRTCPeerConnection.initialize failed (%d); is the webrtc-native extension installed?" % err)
 		return null
-	c.session_description_created.connect(func(type: String, sdp: String):
-		c.set_local_description(type, sdp)
-		signaling.send({"t": type, "to": remote, "sdp": sdp}))
-	c.ice_candidate_created.connect(func(mid: String, index: int, sdp: String):
-		var typ := _candidate_type(sdp)
-		_count_candidate(remote, "local", typ)
-		if ice_policy == "relay" and typ != "relay":
-			return
-		signaling.send({"t": "ice", "to": remote, "mid": mid, "index": index, "sdp": sdp}))
+	c.session_description_created.connect(_on_description_created.bind(remote))
+	c.ice_candidate_created.connect(_on_candidate_created.bind(remote))
 	ice_stats[remote] = {"local": {}, "remote": {}}
 	_conns[remote] = c
 	_remote_set[remote] = false
 	_pending_ice[remote] = []
 	return c
+
+func _on_description_created(type: String, sdp: String, remote: int) -> void:
+	var c: WebRTCPeerConnection = _conns.get(remote)
+	if c == null:
+		return
+	c.set_local_description(type, sdp)
+	signaling.send({"t": type, "to": remote, "sdp": sdp})
+
+func _on_candidate_created(mid: String, index: int, sdp: String, remote: int) -> void:
+	var typ := _candidate_type(sdp)
+	_count_candidate(remote, "local", typ)
+	if ice_policy == "relay" and typ != "relay":
+		return
+	signaling.send({"t": "ice", "to": remote, "mid": mid, "index": index, "sdp": sdp})
 
 func _apply_remote(remote: int, type: String, sdp: String) -> void:
 	var c: WebRTCPeerConnection = _conns.get(remote)
