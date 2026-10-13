@@ -22,6 +22,12 @@ enum PeerState { CONNECTING, WELCOMED, LOADING, IN_GAME }
 const LEVEL_BARRIER_TIMEOUT := 10.0
 const NO_LEVEL := 255
 const PING_INTERVAL := 0.5
+## Longest name a peer keeps, in characters. Longer ones are cut when the host hears them (HELLO) and
+## when a guest reads the peer list. A receive-side cap, not a wire change.
+const MAX_NAME_LEN := 32
+## A local frame longer than this (seconds) was a pause of our own (a hidden tab, a debugger), so the
+## host's silence is counted from the end of it.
+const FRAME_GAP_RESET_S := 2.0
 @export var isolated_multiplayer := false   ## give this subtree its own SceneMultiplayer (tests, local multi-session)
 @export var player_name := "player"
 @export var spawnable_scenes: Array[PackedScene] = []
@@ -59,6 +65,8 @@ var _w := NetPacketWriter.new()
 var _r := NetPacketReader.new()
 var _dynamic := {}    # id -> {"scene": int, "owner": int, "args": PackedByteArray}
 var _ping_timer := 0.0
+var _last_pong_ms := 0    # guest: when the host last answered (or the baseline after a connect or a local pause)
+var _last_frame_ms := 0   # the previous frame's time, to tell a pause of our own from a silent host
 var debug_ping := false
 var debug_dispatch := false
 var _acc := {"in_b": 0, "out_b": 0, "in_p": 0, "out_p": 0, "t": 0.0}
@@ -98,6 +106,10 @@ func _process(delta: float) -> void:
 		transport.poll()
 	if not active:
 		return
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_frame_ms > int(FRAME_GAP_RESET_S * 1000.0):
+		_last_pong_ms = now_ms
+	_last_frame_ms = now_ms
 	_acc["t"] += delta
 	if _acc["t"] >= 1.0:
 		stats["in_bps"] = _acc["in_b"] / _acc["t"]
@@ -161,6 +173,8 @@ func join(t: NetTransport, opts = {}) -> Error:
 	active = true
 	time.is_authority = false
 	time.reset_alignment()
+	_last_pong_ms = Time.get_ticks_msec()
+	_last_frame_ms = _last_pong_ms
 	return OK
 
 ## Async transports (WebRTC) produce their peer after signaling; bind when it exists.
@@ -215,8 +229,9 @@ func persist(peer: int) -> Dictionary:
 	_identities["peer:%d" % peer] = {"peer": peer, "persist": d}
 	return d
 
-## Host: tell a peer why, then drop it.
-func kick(id: int, reason: String = "kicked") -> void:
+## Host: tell a peer why, then drop it. `ban` also keeps its address out of a listed (public) room
+## until the room closes; other transports ignore it.
+func kick(id: int, reason: String = "kicked", ban: bool = false) -> void:
 	if not is_host:
 		push_warning("roomcode: only the host can kick")
 		return
@@ -225,10 +240,28 @@ func kick(id: int, reason: String = "kicked") -> void:
 	_w.clear(); _w.put_u8(NetSchema.Packet.KICKED); _w.put_string(reason)
 	send(_w.bytes(), id, NetSchema.CH_EVENT, true)
 	if transport:
-		transport.kick(id)
+		transport.kick(id, ban)
 	get_tree().create_timer(0.5).timeout.connect(func():
 		if active and _mp.multiplayer_peer and peers.has(id):
 			_mp.multiplayer_peer.disconnect_peer(id))
+
+## Host of a listed (public) room: may strangers come in now, and the table's stage
+## (^[a-z_]{1,12}$). Call it on every change; the transport repeats it as the table's liveness beat.
+## Does nothing in rooms that are not listed.
+func set_listing(open: bool, stage: String) -> void:
+	if not is_host:
+		push_warning("roomcode: only the host can set the listing")
+		return
+	if transport:
+		transport.set_listing(open, stage)
+
+## Guest: seconds since the host last answered a ping (pings go out every PING_INTERVAL), 0 on the
+## host and before the connection is up. A stretch in which this peer's own frames stopped for
+## FRAME_GAP_RESET_S or more (a paused tab) does not count: the baseline restarts after it.
+func host_silent_s() -> float:
+	if is_host or not active or local_id == 0:
+		return 0.0
+	return (Time.get_ticks_msec() - _last_pong_ms) / 1000.0
 
 ## Lobby readiness. Every peer sees the flags through PEER_LIST; the host decides what "ready" gates.
 func set_ready(ready: bool) -> void:
@@ -285,6 +318,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	local_id = _mp.get_unique_id()
+	_last_pong_ms = Time.get_ticks_msec()
+	_last_frame_ms = _last_pong_ms
 	if debug_ping:
 		print("roomcode connected_to_server t=%.2f" % (Time.get_ticks_msec() / 1000.0))
 	if transport:
@@ -369,7 +404,7 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	if not is_host or not peers.has(from):
 		return
 	var version := r.get_u16()
-	var pname := r.get_string()
+	var pname := clean_name(r.get_string())
 	if version != NetSchema.PROTOCOL_VERSION:
 		push_warning("roomcode: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
 		_mp.multiplayer_peer.disconnect_peer(from)
@@ -418,7 +453,8 @@ func _on_pong(from: int, r: NetPacketReader) -> void:
 		return
 	var sent_ms := r.get_u32()
 	var host_tick := r.get_f32()
-	var rtt := float(Time.get_ticks_msec() - sent_ms)
+	_last_pong_ms = Time.get_ticks_msec()
+	var rtt := float(_last_pong_ms - sent_ms)
 	if debug_ping:
 		print("roomcode pong recv t=%.2f rtt=%.0f" % [Time.get_ticks_msec() / 1000.0, rtt])
 	time.adopt(host_tick, rtt)
@@ -457,7 +493,7 @@ func _on_peer_list(from: int, r: NetPacketReader) -> void:
 	var seen := {}
 	for i in n:
 		var id := r.get_u32()
-		var pname := r.get_string()
+		var pname := clean_name(r.get_string())
 		var ready := r.get_u8() != 0
 		var st := r.get_u8()
 		seen[id] = true
@@ -565,3 +601,19 @@ func _on_left() -> void:
 ## Snapshots layer: the tick.
 func _on_tick(_tick: int) -> void:
 	pass
+
+# ---------------------------------------------------------------- helpers
+
+## A peer's name as the session keeps it: control characters (C0), zero-width and direction marks
+## (U+200B to U+200F), and bidirectional overrides and isolates (U+202A to U+202E, U+2066 to U+2069)
+## removed, then cut to MAX_NAME_LEN characters.
+static func clean_name(raw: String) -> String:
+	var out := ""
+	for i in raw.length():
+		var c := raw.unicode_at(i)
+		if c < 0x20 or (c >= 0x200B and c <= 0x200F) or (c >= 0x202A and c <= 0x202E) or (c >= 0x2066 and c <= 0x2069):
+			continue
+		out += raw[i]
+		if out.length() >= MAX_NAME_LEN:
+			break
+	return out
