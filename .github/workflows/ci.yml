@@ -54,6 +54,8 @@ jobs:
         run: INTERP=fixed OUT=test/out/latency_fixed GODOT=godot timeout 120 test/integration/scenario_latency.sh
       - name: Scenario bodies (NetInput, NetBody, late join, bandwidth per guest)
         run: GODOT=godot timeout 120 test/integration/scenario_bodies.sh
+      - name: Scenario Quick Play (local Worker, five players, a move and a frozen host)
+        run: GODOT=godot timeout 180 test/integration/scenario_quick.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
