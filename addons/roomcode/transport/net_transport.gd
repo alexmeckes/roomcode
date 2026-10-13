@@ -7,9 +7,17 @@ extends RefCounted
 signal peer_ready()               ## the MultiplayerPeer exists (async transports emit this later)
 signal room_created(code: String) ## host side of code-based transports
 signal failed(reason: String)     ## the transport gave up (kicked, room closed, signaling lost)
+## check_host answered: "ok", "away", "left", or "" (no answer in time).
+signal host_checked(state: String)
+## peek_quick answered: another table could take this host's players.
+signal quick_peeked(found: bool)
 
 var peer: MultiplayerPeer
 var lag_sim: NetLagSimPeer  ## non-null when this transport is wrapped for simulation
+## What the signaling Worker said about the room in its created or joined frame: `listed` (strangers can
+## find it) and `relay` (every connection goes through TURN). Empty until then, and for transports
+## without a Worker.
+var room_info := {}
 
 ## Called every frame by the session, even before the session is active.
 func poll() -> void:
@@ -57,8 +65,24 @@ func supports_invites() -> bool:
 	return false
 
 ## Host: the session is dropping this peer; transports with their own membership (signaling
-## rooms, Steam lobbies) evict it there too.
-func kick(_id: int) -> void:
+## rooms, Steam lobbies) evict it there too. `ban` also keeps its address out of a listed room until
+## the room closes; transports without such rooms ignore it.
+func kick(_id: int, _ban: bool = false) -> void:
+	pass
+
+## Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$). A no-op
+## for transports without listed rooms.
+func set_listing(_open: bool, _stage: String) -> void:
+	pass
+
+## Ask whether the host of room `code` is still playing; emits host_checked("ok" | "away" | "left"),
+## or host_checked("") when nothing answers. A no-op for transports without a Worker.
+func check_host(_code: String) -> void:
+	pass
+
+## Ask whether a table in `pools` other than `own_code`'s could take this host's players, without
+## taking a seat; emits quick_peeked(found). A no-op for transports without a Worker.
+func peek_quick(_pools: Array, _own_code: String) -> void:
 	pass
 
 ## One line about the network path for the HUD ("direct", "relayed", candidate counts...).
