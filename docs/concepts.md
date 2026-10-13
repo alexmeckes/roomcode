@@ -272,8 +272,11 @@ ICE server list, and creates a `WebRTCMultiplayerPeer` server. A guest connects 
 receives its peer id, creates the client peer, and waits for the host's offer. The host makes one
 `WebRTCPeerConnection` per guest and sends the offer; answers and trickle ICE go back through the
 Worker, buffered until the remote description is applied. Once data channels are open the game
-traffic is peer-to-peer and the WebSocket only matters for later joins, leaves and kicks. Extra
-channels come from `channels_config`, one transfer mode each, matching the channel table above.
+traffic is peer-to-peer and the WebSocket only matters for later joins, leaves and kicks, and, at a
+listed table, for the host's listing beat (see Public tables and Quick Play). A guest without a code
+connects to `/quick` instead and is seated at a listed table; the Worker answers it with the same
+`joined` frame. Extra channels come from `channels_config`, one transfer mode each, matching the
+channel table above.
 
 ## Levels
 
@@ -299,12 +302,87 @@ nothing is deferred; the cap only bites when far more than 40 things move at onc
 ## Worker limits
 
 Rooms are capped (`/create?max=N`, default 8). Refusals arrive as a message on an accepted socket,
-`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited`, then a close
-4004 carrying the same reason, so the client can show why. Kicks (close 4000, or 4005 for flooding)
+`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited` (and the
+public-table reasons below), then a close 4004 carrying the same reason, so the client can show why. Kicks (close 4000, or 4005 for flooding)
 and a departed host (4002) also send a message first. Desktop Godot discards a message that arrives
 in the same poll as the close, so `NetSignalingClient` falls back to the close code and reason.
 Per-IP fixed windows (30 creates and 120 joins a minute) live in a `Limiter` Durable Object; a
 socket sending more than 60 messages a second or a message over 16 KB is kicked.
+
+## Public tables and Quick Play
+
+A public table is a room the Worker lists, so a stranger can be seated at it without a code. Roomcode
+provides the pieces (listing, picking, relay, bans, host checks); the game decides when a table is
+open, what a player is called and what happens when a host goes. It is signaling, not the peer wire,
+so `PROTOCOL_VERSION` does not change.
+
+**Pools.** `Roomcode.host(NetWebRTCTransport.new(), {"public": "mygame"})` lists the table under a
+pool, and `Roomcode.join(NetWebRTCTransport.new(), {"quick": ["mygame"]})` seats the guest at the best
+listed table in those pools (up to three, first one preferred), with no code. The addon appends
+`-r<PROTOCOL_VERSION>` to every pool, so builds with different wires never meet; a pool is lowercase
+letters, digits and dashes, 40 characters with the suffix. `Roomcode.transport.room_info` says whether
+the table was listed and whether it relays. A listed table takes at most 8 peers.
+
+**The Directory.** One Durable Object per app key holds the listed tables in memory. Nothing is stored:
+a host repeats its listing every 5 s (`Roomcode.set_listing(open, stage)` says whether strangers may
+come in and the table's stage, `^[a-z_]{1,12}$`; the transport sends it on every change and as the
+beat, from the game's own frame, so a frozen game loop stops it), and a row without a beat for 12 s is
+gone. The Room refuses searchers once the host's last beat is more than 7 s old, so nobody is seated at
+a table whose game stopped. No endpoint lists codes; a code is learned only by taking a seat.
+
+**`/quick`.** The Worker picks among the tables that are in the pools, open, not full, fresh and not in
+`avoid` (up to 8 codes): a table hosted with `from` equal to `follow` first, otherwise the highest score,
+which is 100 per human at the table (at most 3), 150 for the searcher's continent, 50 for the first
+pool, 15 for a desktop host and a bonus for the stage. Then it forwards the searcher's own upgrade to
+that Room as a strict join. A refusal (full, banned, host away, another joiner from the same address
+still connecting) moves on to the next table, up to three tries, and the client sees one ordinary
+`joined` frame, or `no_public_room`. There are no seat holds; the Room's capacity check settles the last
+seat. When nothing is listed and another search found nothing within 3 s, the Worker waits up to
+2.5 s for the first searcher's table to appear, so two players pressing at once end at one table.
+
+**Relay and fresh credentials.** A listed table relays (unless the deploy sets `PUBLIC_RELAY` to `0`):
+`room_info.relay` is true, and the host and each guest use ICE policy `relay`, so strangers never learn
+one another's address. When the Worker has no TURN credentials the table still works directly and says
+`relay: false`. Each `peer_joined`
+frame carries the ICE servers the Room fetched for that joiner, and the host uses them for the new
+guest's connection, so a table older than the credentials' lifetime still relays; a join at a relay
+table that gets no TURN is refused with `no_relay`.
+
+**Addresses and bans.** A listed Room keeps each socket's address only as a salted hash (an IPv6
+address by its /64) that dies with the room. `Roomcode.kick(id, "kicked", true)` also bans that
+address from the table. The host kicks and bans a peer whose connection has not opened 20 s after its
+`peer_joined`; a guest whose connection does not open within `connect_timeout_s` of the `joined` frame
+leaves with `why: "timeout"` and fails with `timeout`, and two such leaves from different addresses
+within 5 minutes delist the table, which plays on as a private room.
+
+**Checking a host.** `Roomcode.host_silent_s()` is a guest's seconds since the host last answered a
+ping, not counting a stretch in which the guest's own frames stopped. `Roomcode.transport.check_host(code)`
+asks `/status/<CODE>` on a fresh socket (the old one may be gone) and emits `host_checked` with `ok`,
+`away`, `left` or an empty string when nothing answers in 3 s. `Roomcode.transport.peek_quick(pools,
+own_code)` asks whether another table could take this host's players, takes no seat and emits
+`quick_peeked`.
+
+**What a move is, and is not.** When a host leaves, hides or freezes, a game can take its guests to a
+new table together. Roomcode gives the pieces: one guest hosts a new listed table with `from` set to the
+old code (the Worker keeps `from` only when the old room vouches for that address), and the others
+search with `follow` set to the old code and the old table in `avoid`; the Directory puts the table
+hosted `from` that code first and waits up to 2 s for it to appear. That is a new room. No state, score
+or peer id is carried over, so it is not host migration.
+
+**Switches and refusals.** The Worker's `wrangler.jsonc` holds the switches (`QUICK` is `off` until a
+deploy turns it `on`, `QUICK_OFF_POOLS`, `PUBLIC_RELAY`, `LISTING_TTL_S`, `QUICK_LIMIT_PER_MIN`,
+`PUBLIC_CREATE_LIMIT_PER_MIN`, `TURN_TTL_S`); the repo is the source of truth. With Quick Play off,
+a listed create comes out unlisted and `/quick` answers `quick_off`. The new refusal reasons are
+`no_public_room`, `quick_off`, `banned`, `no_relay` and `host_away`, plus `seat_found` (the answer to a
+peek) and `host_ok` (the answer to a status check). A desktop client may lose a frame that is followed
+by a close, so each reason is also the close reason. The session cuts every peer's name to 32
+characters and strips control and bidirectional marks when it receives it, and `NetVoice.enabled =
+false` turns voice off for a table of strangers.
+
+The sample drives all of it from the command line (`--public`, `--quick`, `--avoid`, `--follow`,
+`--from`, `--regroup`, `--freeze-at`; see `sample/harness/harness.gd`), and
+`test/integration/scenario_quick.sh` runs five players against a local Worker through a table, a move
+and a frozen host.
 
 ## Voice
 

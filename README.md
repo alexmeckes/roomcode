@@ -125,6 +125,10 @@ steps (fixed steps back about 7 times a second there). `PERF.md` has the numbers
 8. Reconnect: each player carries a 16-byte identity (`Roomcode.load_identity()` persists it across
    crashes). When it comes back the host emits `peer_rejoined(id, previous_id)`, and whatever the
    game stored in `Roomcode.persist(id)` (score, slot, loadout) is still there.
+9. Public tables: `Roomcode.host(NetWebRTCTransport.new(), {"public": "mygame"})` lists a table, and
+   `Roomcode.join(NetWebRTCTransport.new(), {"quick": ["mygame"]})` seats a stranger at the best one with
+   no room code. The Worker lists and ranks the tables, relays every guest through TURN and turns away
+   searchers when a host's game froze; `docs/concepts.md` has the rest ("Public tables and Quick Play").
 
 ## Tests
 
@@ -144,9 +148,11 @@ test/integration/scenario_rejoin.sh                # @rpc chat, scored events, l
 test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
 test/integration/scenario_latency.sh               # input to drawn motion (i2m), the host's share, underruns
 test/integration/scenario_bodies.sh                # NetInput + NetBody: agreement, late join, bytes per guest
+test/integration/scenario_quick.sh                 # public tables: five players, a move, a frozen host (local Worker)
 test/integration/scenario_crossnet.sh              # a GitHub Actions runner joins from another network
 test/run_all.sh                                    # all of the above with a pass/fail table
 node infra/signaling/test/signaling.test.mjs       # the Worker alone (SIGNAL_BASE=wss://... for the live one)
+node infra/signaling/test/quick.test.mjs           # the Worker's Quick Play (starts its own wrangler dev)
 ```
 
 `LAG`, `LOSS` and `JITTER` environment variables parameterise the scenarios. The benchmark that
@@ -157,7 +163,7 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 - `addons/roomcode/core` session in four layers under `core/session/` (lifecycle and peers, levels, entities and spawn, snapshots), tick clock, registry, packet writer/reader, wire schema, `NetState`, `NetOptions`
 - `addons/roomcode/transport` transport interface, ENet, WebRTC + signaling client, Steam, lag simulator (`MultiplayerPeerExtension`)
 - `addons/roomcode/voice` `NetVoice`: TwoVoIP Opus capture, proximity playback per talker, radio bus
-- `infra/signaling` Cloudflare Worker: one Durable Object per room, TURN credential minting, room cap, flood guard, per-IP rate limit
+- `infra/signaling` Cloudflare Worker: one Durable Object per room, the `Directory` of listed tables for Quick Play, TURN credential minting, room cap, flood guard, per-IP rate limit
 - `addons/roomcode/replication` snapshot buffer, `NetTransform`, `NetRenderClock` (adaptive render delay), `NetPlane` (2D states)
 - `addons/roomcode/physics` `NetProp` state machine (rest, simulating, held, released, co-held), `NetGrabber`, `NetBody` (host-simulated bodies, status bytes)
 - `addons/roomcode/input` `NetInput`: clients' buttons and axes to the host, with loss-proof press edges
