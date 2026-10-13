@@ -45,4 +45,42 @@
   "routes": [{ "pattern": "signal.roomcode.dev", "custom_domain": true }],
   "workers_dev": true,
   // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only.
+
+  "env": {
+    // Staging: npx wrangler deploy --env staging, on workers.dev only. Wrangler inherits `routes` into an
+    // environment but not Durable Object bindings or vars, so this block repeats them, and its empty
+    // `routes` keeps a staging deploy off signal.roomcode.dev (check with --dry-run first). Its own TURN
+    // secrets: wrangler secret put TURN_KEY_ID --env staging (and TURN_KEY_API_TOKEN).
+    "staging": {
+      "name": "roomcode-signaling-staging",
+      "workers_dev": true,
+      "routes": [],
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOMS", "class_name": "Room" },
+          { "name": "LIMITER", "class_name": "Limiter" },
+          { "name": "USAGE", "class_name": "Usage" },
+          { "name": "DIRECTORY", "class_name": "Directory" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["Room"] },
+        { "tag": "v2", "new_sqlite_classes": ["Limiter"] },
+        { "tag": "v3", "new_sqlite_classes": ["Usage"] },
+        { "tag": "v4", "new_sqlite_classes": ["Directory"] }
+      ],
+      // Quick Play on, and TURN credentials that expire in 10 minutes so step 13 can watch a table outlive them.
+      "vars": {
+        "CREATE_LIMIT_PER_MIN": "30",
+        "JOIN_LIMIT_PER_MIN": "120",
+        "QUICK": "on",
+        "QUICK_OFF_POOLS": "",
+        "PUBLIC_RELAY": "1",
+        "LISTING_TTL_S": "12",
+        "QUICK_LIMIT_PER_MIN": "60",
+        "PUBLIC_CREATE_LIMIT_PER_MIN": "6",
+        "TURN_TTL_S": "600"
+      }
+    }
+  }
 }
