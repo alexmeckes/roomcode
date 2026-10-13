@@ -15,6 +15,13 @@ extends Node
 ##   --tick-mode=free|after_physics  --tick-in-physics (the older name of after_physics)
 ##   --interpolation=fixed|adaptive  --delay-ticks=N (roomcode/interpolation_delay_ticks)
 ##   --bot=latency --latency-role=driver|observer (clients; the host flies the probe prop)
+##   Public tables (WebRTC, the default transport for these; Main does the work, see its header):
+##   --public=POOL (host a listed table) --from=CODE (the table it replaces)
+##   --quick=POOL[,POOL] (join the best listed table, host one in the first pool when none fits)
+##   --avoid=CODE[,CODE] --follow=CODE (steer that search) --regroup=host|follow (what a guest does
+##   when its table's host leaves). With --public or --quick the bot logs a "table" event per table and
+##   a "host_silent" event each second the host stays silent.
+##   --freeze-at=S [--freeze-for=S] stalls the whole game loop for S seconds (default 5), a host that froze
 
 var main: Node
 var opts := {}
@@ -22,6 +29,11 @@ var _t := 0.0
 var _kick_at := -1.0
 var _leave_at := -1.0
 var _change_level_t := -1.0
+var _freeze_at := -1.0
+var _freeze_for := 5.0
+var _log_tables := false   ## --public or --quick: log tables and host silence
+var _silent_step := 0
+var _bot: Node
 
 func _ready() -> void:
 	main = get_parent()
@@ -33,6 +45,9 @@ func _ready() -> void:
 	_kick_at = float(opts.get("kick-at", -1.0))
 	_leave_at = float(opts.get("leave-at", -1.0))
 	_change_level_t = float(opts.get("change-level-at", -1.0))
+	_freeze_at = float(opts.get("freeze-at", -1.0))
+	_freeze_for = float(opts.get("freeze-for", _freeze_for))
+	_log_tables = opts.has("public") or opts.has("quick")
 	Roomcode.debug_ping = opts.has("debug-ping")
 	Roomcode.debug_dispatch = opts.has("debug-dispatch")
 	Roomcode.session_started.connect(_on_session_started)
@@ -45,6 +60,7 @@ func _ready() -> void:
 		b.screenshot_path = String(opts.get("screenshot", ""))
 		b.screenshot_at = float(opts.get("screenshot-at", 4.0))
 		main.add_child.call_deferred(b)
+		_bot = b
 
 ## Netcode settings from the options, before the level (and its entities) load. The session's clock
 ## already exists (the autoload is ready first), so it is updated too. Written through set() so a
@@ -82,15 +98,19 @@ func _put(kv_text: String) -> void:
 	if kv[0] != "":
 		opts[kv[0]] = kv[1] if kv.size() > 1 else true
 
-func _on_session_started(_is_host: bool) -> void:
+func _on_session_started(is_host: bool) -> void:
 	if opts.has("ptt") and main.has_node("Voice"):
 		main.get_node("Voice").mode = NetVoice.Mode.PUSH_TO_TALK
 	if Roomcode.debug_ping and Roomcode.transport and Roomcode.transport.lag_sim:
 		Roomcode.transport.lag_sim.debug_counts = true
 	var cf := String(opts.get("code-file", ""))
+	if _log_tables and not is_host:
+		_log_table(String(Roomcode.transport.get("room_code")), false)
 	if Roomcode.transport and Roomcode.transport.has_signal("room_created"):
 		Roomcode.transport.room_created.connect(func(code: String):
 			print("room code: " + code)
+			if _log_tables:
+				_log_table(code, true)
 			if cf != "":
 				var f := FileAccess.open(cf, FileAccess.WRITE)
 				if f:
@@ -109,6 +129,11 @@ func _process(delta: float) -> void:
 			if hud:
 				print("hud: " + " | ".join(hud.lines()))
 			print("peers: %s  registry: %d  active=%s host=%s bound=%s" % [str(Roomcode.peers.keys()), Roomcode.registry.count(), Roomcode.active, Roomcode.is_host, Roomcode._peer_bound])
+	if _log_tables and Roomcode.active and not Roomcode.is_host:
+		var silent := Roomcode.host_silent_s()
+		if int(silent) != _silent_step:
+			_silent_step = int(silent)
+			_event("host_silent", {"s": snappedf(silent, 0.1)})
 	if _kick_at >= 0.0 and _t >= _kick_at and Roomcode.is_host:
 		_kick_at = -1.0
 		for id in Roomcode.peers:
@@ -124,3 +149,19 @@ func _process(delta: float) -> void:
 		_change_level_t = -1.0
 		print("harness: changing level (reload)")
 		Roomcode.change_level(0)
+	if _freeze_at >= 0.0 and _t >= _freeze_at:
+		_freeze_at = -1.0
+		print("harness: freezing for %.1f s" % _freeze_for)
+		_event("freeze", {"for": _freeze_for})
+		OS.delay_msec(int(_freeze_for * 1000.0))
+
+## A table the session is at (its code is known): where, as host or guest, how it was reached.
+func _log_table(code: String, host: bool) -> void:
+	var info: Dictionary = Roomcode.transport.room_info if Roomcode.transport else {}
+	_event("table", {"code": code, "host": host, "listed": bool(info.get("listed", false)), "via": main.table_via})
+
+## Print a harness event and, with a bot, write it to the bot's log like the bot's own events.
+func _event(event: String, extra: Dictionary) -> void:
+	print("harness: %s %s" % [event, JSON.stringify(extra)])
+	if _bot:
+		_bot.log_event(event, extra)
