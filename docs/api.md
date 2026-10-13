@@ -91,6 +91,12 @@ a .tres, or build in code. Dictionaries with the same keys still work everywhere
 - `app_key` = `""` — empty = project setting roomcode/app_key (usage metering on Roomcode Cloud)
 - `code` = `""` — join: 6-character room code, or a Steam lobby id
 - `ice_policy` = `"all"` — "relay" forces every packet through TURN
+- `public` = `""` — host: list this table under this pool, so strangers can join with `quick`. The addon adds "-r<PROTOCOL_VERSION>" to the pool name
+- `from` = `""` — host: the room code of the table this one replaces; followers searching with `follow` find it first. Kept only when that room vouches for this address
+- `quick` : `Array[String]` = `[]` — join: seat me at the best listed table in these pools, first one preferred (no code needed). Fails with "no_public_room" when none fits
+- `avoid` : `Array[String]` = `[]` — join with `quick`: room codes not to try (up to 8)
+- `follow` = `""` — join with `quick`: try the table hosted with `from` = this code first
+- `connect_timeout_s` = `0.0` — join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
 - `lobby_type` = `"friends"`
 - `lag_sim` = `true` — wrap the peer so the settings below apply (zero = pass-through)
 - `latency_ms` = `0.0` — one-way
@@ -378,6 +384,8 @@ levels, entities and spawning, and snapshots; they override the hooks at the end
 - `LEVEL_BARRIER_TIMEOUT` = `10.0`
 - `NO_LEVEL` = `255`
 - `PING_INTERVAL` = `0.5`
+- `MAX_NAME_LEN` = `32` — Longest name a peer keeps, in characters. Longer ones are cut when the host hears them (HELLO) and when a guest reads the peer list. A receive-side cap, not a wire change.
+- `FRAME_GAP_RESET_S` = `2.0` — A local frame longer than this (seconds) was a pause of our own (a hidden tab, a debugger), so the host's silence is counted from the end of it.
 
 **Methods**
 
@@ -386,7 +394,9 @@ levels, entities and spawning, and snapshots; they override the hooks at the end
 - `leave(reason: String = "left") -> void` — Leave the session (host: ends it for everyone). Emits session_ended(reason) and despawns dynamic entities.
 - `load_identity(path: String = "user://roomcode_identity.bin") -> void` — Load (or create and save) a persistent identity so a crashed player rejoins as themselves.
 - `persist(peer: int) -> Dictionary` — Host: per-identity storage that survives a reconnect (score, slot, loadout...). Game code writes into the returned Dictionary; peer_rejoined tells it when to read it back.
-- `kick(id: int, reason: String = "kicked") -> void` — Host: tell a peer why, then drop it.
+- `kick(id: int, reason: String = "kicked", ban: bool = false) -> void` — Host: tell a peer why, then drop it. `ban` also keeps its address out of a listed (public) room until the room closes; other transports ignore it.
+- `set_listing(open: bool, stage: String) -> void` — Host of a listed (public) room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$). Call it on every change; the transport repeats it as the table's liveness beat. Does nothing in rooms that are not listed.
+- `host_silent_s() -> float` — Guest: seconds since the host last answered a ping (pings go out every PING_INTERVAL), 0 on the host and before the connection is up. A stretch in which this peer's own frames stopped for FRAME_GAP_RESET_S or more (a paused tab) does not count: the baseline restarts after it.
 - `set_ready(ready: bool) -> void` — Lobby readiness. Every peer sees the flags through PEER_LIST; the host decides what "ready" gates.
 - `is_ready(id: int) -> bool` — Lobby ready flag of a peer, as last broadcast by the host.
 - `all_ready() -> bool` — Every peer, host included, has set_ready(true).
@@ -400,6 +410,7 @@ levels, entities and spawning, and snapshots; they override the hooks at the end
 - `send_event(name: String, args: Array = [], to: int = 0, reliable: bool = true) -> void` — Named events with any args (Variant-encoded). to = 0 reaches everyone, including the sender (delivered locally at once). Clients route through the host, which drops what relay_filter rejects.
 - `on_event(name: String, cb: Callable) -> void` — Handle a named event: `cb` is called with the event's arguments (see send_event).
 - `off_event(name: String, cb: Callable) -> void` — Remove an on_event handler.
+- `static clean_name(raw: String) -> String` — A peer's name as the session keeps it: control characters (C0), zero-width and direction marks (U+200B to U+200F), and bidirectional overrides and isolates (U+202A to U+202E, U+2066 to U+2069) removed, then cut to MAX_NAME_LEN characters.
 
 ## NetSessionEntities
 
@@ -1035,10 +1046,13 @@ for connection events; the transport only knows how to build and tear down the p
 - `peer_ready()               ## the MultiplayerPeer exists (async transports emit this later)` — the MultiplayerPeer exists (async transports emit this later)
 - `room_created(code: String)` — host side of code-based transports
 - `failed(reason: String)     ## the transport gave up (kicked, room closed, signaling lost)` — the transport gave up (kicked, room closed, signaling lost)
+- `host_checked(state: String)` — check_host answered: "ok", "away", "left", or "" (no answer in time).
+- `quick_peeked(found: bool)` — peek_quick answered: another table could take this host's players.
 
 **Properties**
 
 - `lag_sim` : `NetLagSimPeer` — non-null when this transport is wrapped for simulation
+- `room_info` = `{}` — What the signaling Worker said about the room in its created or joined frame: `listed` (strangers can find it) and `relay` (every connection goes through TURN). Empty until then, and for transports without a Worker.
 
 **Methods**
 
@@ -1052,7 +1066,10 @@ for connection events; the transport only knows how to build and tear down the p
 - `on_peer_disconnected(_id: int) -> void` — Called by the session when a peer's disconnect reaches it (host: any peer; client: the host).
 - `is_peer_connected(id: int) -> bool` — False when the transport already knows peer `id` is gone although the session has not handled its disconnect yet: when two peers drop in the same poll, the handlers of the first disconnect run while the second peer's connection is already closed. The session skips sends to such peers.
 - `supports_invites() -> bool` — Has an invite UI (Steam overlay).
-- `kick(_id: int) -> void` — Host: the session is dropping this peer; transports with their own membership (signaling rooms, Steam lobbies) evict it there too.
+- `kick(_id: int, _ban: bool = false) -> void` — Host: the session is dropping this peer; transports with their own membership (signaling rooms, Steam lobbies) evict it there too. `ban` also keeps its address out of a listed room until the room closes; transports without such rooms ignore it.
+- `set_listing(_open: bool, _stage: String) -> void` — Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$). A no-op for transports without listed rooms.
+- `check_host(_code: String) -> void` — Ask whether the host of room `code` is still playing; emits host_checked("ok" | "away" | "left"), or host_checked("") when nothing answers. A no-op for transports without a Worker.
+- `peek_quick(_pools: Array, _own_code: String) -> void` — Ask whether a table in `pools` other than `own_code`'s could take this host's players, without taking a seat; emits quick_peeked(found). A no-op for transports without a Worker.
 - `path_info() -> String` — One line about the network path for the HUD ("direct", "relayed", candidate counts...).
 - `describe() -> String` — Human-readable connect target for the HUD and lobby UI.
 
@@ -1061,6 +1078,7 @@ for connection events; the transport only knows how to build and tear down the p
 `addons/roomcode/transport/signaling_client.gd` · extends `RefCounted`
 
 WebSocket client for the roomcode signaling Worker (infra/signaling). Messages are JSON.
+The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must match; the Worker answers 400 otherwise.
 
 **Signals**
 
@@ -1075,14 +1093,31 @@ WebSocket client for the roomcode signaling Worker (infra/signaling). Messages a
 - `closed(reason: String)`
 - `disconnected(code: int)`
 
+**Properties**
+
+- `room_info` = `{}` — The created or joined frame's `{listed, relay}`, set just before `created` or `joined` is emitted. Both are false in private rooms.
+- `last_ice` : `Array` = `[]` — The ICE servers of the latest `peer_joined` frame (the joiner's own list), set just before `peer_joined` is emitted.
+
+**Constants**
+
+- `POOL_PATTERN` = `"^[a-z0-9-]{1,40}$"`
+
 **Methods**
 
-- `connect_create(url: String, app_key: String = "", max_peers: int = 8) -> Error`
+- `connect_create(url: String, app_key: String = "", max_peers: int = 8, pool: String = "", from: String = "") -> Error` — Open a room as its host. A non-empty `pool` lists the table for strangers (the Worker caps it at 8 peers); `from` is the code of the table it replaces. A pool that fails POOL_PATTERN (after the "-r<PROTOCOL_VERSION>" suffix) is a push_error and ERR_INVALID_PARAMETER.
 - `connect_join(url: String, code: String) -> Error`
+- `connect_quick(url: String, app_key: String, pools: Array, avoid: Array = [], follow: String = "", peek_code: String = "", peek: bool = false) -> Error` — Ask the Worker to seat this client at the best listed table in `pools` (first preferred, up to 3), skipping the codes in `avoid` (up to 8) and trying the table hosted with `from` = `follow` first. The answer is an ordinary `joined` frame, or a refusal ("no_public_room", "quick_off", "rate_limited"). With `peek_code` or `peek` the call takes no seat and ends in the refusal "seat_found" or "no_public_room": is there another table this host (`peek_code` is its own room code, "" for an unlisted table) could merge into.
+- `connect_status(url: String, code: String) -> Error` — Ask whether the host of room `code` is still playing. Ends in the refusal "host_ok", "host_away", "host_left" or "no_such_room".
+- `send_listing(open: bool, stage: String) -> void` — Host only, public tables only: may strangers come in now (false while the game is paused or the tab is hidden), and the table's stage (^[a-z_]{1,12}$). Also the table's liveness beat.
+- `send_leave(why: String = "") -> void` — Tell the Worker this client is leaving. `why` "timeout" says it gave up connecting: two such guests from different addresses delist a public table.
 - `is_open() -> bool`
 - `send(d: Dictionary) -> void`
 - `close() -> void`
 - `poll() -> void`
+- `static create_url(url: String, app_key: String, max_peers: int, pool: String = "", from: String = "") -> String` — The /create URL; "" (after a push_error) when the pool is invalid.
+- `static quick_url(url: String, app_key: String, pools: Array, avoid: Array = [], follow: String = "", peek_code: String = "", peek: bool = false) -> String` — The /quick URL; "" (after a push_error) when there is no pool or one is invalid.
+- `static status_url(url: String, code: String) -> String` — The /status URL.
+- `static pool_key(pool: String) -> String` — A pool as the Worker sees it: the name plus "-r<PROTOCOL_VERSION>", so builds with different wires never meet. "" after a push_error when the result is not a valid pool name.
 
 ## NetSteamTransport
 
@@ -1122,12 +1157,16 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 
 **Properties**
 
+- `clock` = `Callable()` — Tests: returns the current time in seconds, in place of the real clock, for the beat, the connect timeout and the probe timeouts.
 - `ice_policy` = `"all"` — "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes through the relay: a test of the TURN path, or a "hide my IP" option for players who want it.
 
 **Constants**
 
 - `DEFAULT_SIGNAL_URL` = `"ws://127.0.0.1:8787"`
 - `CHANNELS_CONFIG` = `[` — Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable, voice unreliable.
+- `LISTING_BEAT_S` = `5.0` — A listed room's host sends its listing this often (seconds), changed or not; the Worker drops a table whose host has not been heard from for LISTING_TTL_S (12). The session's frame drives it, so a frozen game loop stops the beat and the table falls out of search.
+- `CONNECT_DEADLINE_S` = `20.0` — The host of a listed room kicks, with a ban, a peer whose connection has not opened this long (seconds) after its peer_joined: a seat squatter.
+- `PROBE_TIMEOUT_S` = `3.0` — check_host and peek_quick give up (and answer "no answer") after this long (seconds).
 
 **Methods**
 
@@ -1135,11 +1174,14 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 - `kind() -> String` — "webrtc".
 - `describe() -> String` — "webrtc room CODE".
 - `supports_invites() -> bool` — No.
-- `kick(id: int) -> void` — Host: evict the peer from the signaling room too.
+- `kick(id: int, ban: bool = false) -> void` — Host: evict the peer from the signaling room too. `ban` also keeps its address out of this room until it closes (listed rooms only; a private room ignores it).
+- `set_listing(open: bool, stage: String) -> void` — Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: Bonkaboo sends warmup, countdown, round, break and end). Sent on a change; poll() repeats it every LISTING_BEAT_S as the table's liveness beat. Call it after hosting with `public`; before the Worker answers the value is kept and sent with the first frame.
+- `check_host(code: String) -> void` — Ask the Worker whether the host of room `code` is still playing, on a fresh socket (the session's own signaling socket may be gone). Emits host_checked("ok") when the host's game loop is running, "away" when its beat is stale or its listing closed, "left" when it is gone, and "" when nothing answers within PROBE_TIMEOUT_S.
+- `peek_quick(pools: Array, own_code: String) -> void` — Ask the Worker, on a fresh socket, whether a table in `pools` other than `own_code`'s (empty for an unlisted table) could take this host's players. Takes no seat. Emits quick_peeked(true) for a qualifying table, false for none or no answer within PROBE_TIMEOUT_S.
 - `path_info() -> String` — What ICE had to work with. webrtc-native does not expose the selected pair, so with policy "all" this reports the candidate types exchanged; "relay" means every packet is relayed.
-- `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage metering; project setting roomcode/app_key), max_peers (room cap, 8), plus lag-sim keys. room_created(code) fires once the Worker answers.
-- `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), signal_url, ice_policy, plus lag-sim keys.
-- `poll() -> void` — Pumps the signaling WebSocket; the session calls this every frame.
+- `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage metering; project setting roomcode/app_key), max_peers (room cap, 8; 8 at the most for a listed room), public (a pool name: list the table for strangers; the addon adds "-r<PROTOCOL_VERSION>"), from (the code of the table this one replaces, for followers), plus lag-sim keys. room_created(code) fires once the Worker answers; room_info says whether the table got listed.
+- `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), or quick (pool names: seat me at the best listed table, first pool preferred; fails with "no_public_room" when none fits) with avoid (codes to skip), follow (the code of the table the host moved from) and connect_timeout_s (fail with "timeout" when no data channel opens that long after the joined frame; 0 = never), plus signal_url, ice_policy and the lag-sim keys.
+- `poll() -> void` — Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, probes); the session calls this every frame.
 - `leave() -> void` — Close signaling and every peer connection.
 
 ## NetHud
@@ -1219,6 +1261,7 @@ Without the TwoVoIP extension installed it disables itself and says so.
 
 - `anchor_for` : `Callable` — Optional: where a talker's proximity voice plays. `func(peer: int) -> Node3D`; return null to fall back to the default (the peer's NetPlayer head, else its body). Games whose avatar is not a NetPlayer, or whose dead players speak from somewhere else, set this.
 - `bus_for` : `Callable` — Optional: the audio bus for a talker's proximity voice. `func(peer: int) -> StringName`; return &"" for "Master". Re-evaluated every frame, so a player can move to a reverb bus when they die.
+- `enabled` = `true` — False turns voice off for this peer: the microphone is closed, incoming voice is dropped, a host relays none, and nobody is heard (talkers() is empty). Games that seat strangers set it for the whole table. Setting it back to true reopens the microphone if it was open.
 - `synthetic_talk` = `false` — tests: pretend speech is present regardless of RNNoise
 
 **Constants**
@@ -1233,7 +1276,7 @@ Without the TwoVoIP extension installed it disables itself and says so.
 
 - `start_capture() -> void` — Open the microphone (needs audio/driver/enable_input).
 - `stop_capture() -> void` — Close the microphone.
-- `set_muted(peer: int, muted: bool) -> void` — Silence a peer locally.
+- `set_muted(peer: int, muted: bool) -> void` — Silence a peer locally. Mutes last until the session ends: peer ids are reused by the next room.
 - `is_muted(peer: int) -> bool` — Is a peer muted locally?
 - `feed_frames(chunk: PackedVector2Array, radio: bool = false) -> bool` — Tests and bots: feed frames as if they came from the microphone.
 - `talkers() -> Array` — Peer ids currently heard.
