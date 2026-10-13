@@ -7,8 +7,12 @@
 #      searches with `follow` = A's code and lands in B's table.
 #   4. B freezes its whole game loop (--freeze-at). C's host_silent_s passes 3, and E, which searches t1
 #      8 s into the freeze, is refused the frozen table (its host's beat is stale) and hosts its own.
-# Every process shares 127.0.0.1, and a listed room lets one address have one joiner connecting at a
-# time (20 s), so C starts 21 s after B has been seated. SIGNAL_PORT is the Worker's port (8790).
+# Every process shares 127.0.0.1, and a strict join (/quick) is refused `pending` while another guest
+# socket from the same address is younger than 20 s. So C starts 21 s after B has been seated, and B
+# freezes late (at its 45 s, about 18 s after C followed it) so that C's join at B's table is over 20 s
+# old when E searches; the script checks that gap, and E is then refused only because B froze.
+# In B's seconds: C starts at 22, A exits at 25, C follows at 27, B freezes 45 to 59, E starts at 53,
+# C exits at 62, B at 66. SIGNAL_PORT is the Worker's port (8790).
 cd "$(dirname "$0")/../.."
 GODOT="${GODOT:-godot}"; PORT="${SIGNAL_PORT:-8790}"
 OUT=test/out/quick
@@ -35,20 +39,22 @@ i=0; while ! grep -q "Ready on" "$OUT/wrangler.log" 2>/dev/null; do i=$((i+1)); 
 player A 60 --public=t1
 APID=$!
 wait_for "$OUT/A.jsonl" '"event":"table"' 30 || fail "A never got its table"
-player B 50 --quick=t1 --regroup=host --freeze-at=32 --freeze-for=14
+player B 66 --quick=t1 --regroup=host --freeze-at=45 --freeze-for=14
 BPID=$!
 player D 54 --quick=t2
 DPID=$!
 wait_for "$OUT/B.jsonl" '"event":"table"' 30 || fail "B never got a table"
 nap 21
-player C 28 --quick=t1 --regroup=follow
+player C 40 --quick=t1 --regroup=follow
 CPID=$!
 wait_for "$OUT/C.jsonl" '"event":"table"' 30 || fail "C never got a table"
 nap 3
 kill -TERM $APID   # A exits
 wait_for "$OUT/C.jsonl" '"via":"regroup_follow"' 40 || fail "C never followed B"
-wait_for "$OUT/B.jsonl" '"event":"freeze"' 40 || fail "B never froze"
+FOLLOWED=$(date +%s)
+wait_for "$OUT/B.jsonl" '"event":"freeze"' 60 || fail "B never froze"
 nap 8
+[ $(($(date +%s) - FOLLOWED)) -ge 21 ] || fail "E would search within 20 s of C's join at B's table, where the Worker refuses it as pending whether or not B froze; raise B's --freeze-at"
 player E 8 --quick=t1
 EPID=$!
 wait $BPID; wait $CPID; wait $DPID; wait $EPID
