@@ -36,6 +36,12 @@ var anchor_for: Callable
 ## &"" for "Master". Re-evaluated every frame, so a player can move to a reverb bus when they die.
 var bus_for: Callable
 
+## False turns voice off for this peer: the microphone is closed, incoming voice is dropped, a host
+## relays none, and nobody is heard (talkers() is empty). Games that seat strangers set it for the
+## whole table. Setting it back to true reopens the microphone if it was open.
+var enabled := true:
+	set = _set_enabled
+
 var session: NetSession
 var available := false
 var capturing := false
@@ -47,6 +53,7 @@ var _seq := 0
 var _hang := 0.0
 var _outputs := {}   # peer -> Dictionary(player, playback, radio_player, radio_playback, last_seq, talking, held, radio)
 var _muted := {}
+var _resume_capture := false   # enabled went false while the microphone was open (or about to be)
 var stats := {"tx": 0, "rx": 0, "relayed": 0, "dropped": 0}
 
 func _ready() -> void:
@@ -62,9 +69,12 @@ func _ready() -> void:
 	_ensure_radio_bus()
 	session.register_handler(NetSchema.Packet.VOICE, _on_voice_packet)
 	session.peer_left.connect(_on_peer_left)
-	session.session_ended.connect(func(_r): _clear_outputs())
+	session.session_ended.connect(_on_session_ended)
 	if capture_on_ready and DisplayServer.get_name() != "headless":
-		start_capture()
+		if enabled:
+			start_capture()
+		else:
+			_resume_capture = true
 
 func _setup_encoder() -> void:
 	_enc = ClassDB.instantiate("TwovoipOpusEncoder")
@@ -113,7 +123,7 @@ func stop_capture() -> void:
 		AudioServer.set_input_device_active(false)
 	capturing = false
 
-## Silence a peer locally.
+## Silence a peer locally. Mutes last until the session ends: peer ids are reused by the next room.
 func set_muted(peer: int, muted: bool) -> void:
 	_muted[peer] = muted
 
@@ -143,7 +153,7 @@ func _process(delta: float) -> void:
 
 ## Tests and bots: feed frames as if they came from the microphone.
 func feed_frames(chunk: PackedVector2Array, radio: bool = false) -> bool:
-	if not available or _enc.process_chunk(chunk) < 0:
+	if not available or not enabled or _enc.process_chunk(chunk) < 0:
 		return false
 	return _consume_chunk(true, radio)
 
@@ -183,6 +193,8 @@ func _send_chunk(radio: bool, end: bool) -> void:
 # ---------------------------------------------------------------- receive and play
 
 func _on_voice_packet(from: int, r: NetPacketReader) -> void:
+	if not enabled:
+		return
 	var talker := r.get_u32()
 	var seq := r.get_u16()
 	var flags := r.get_u8()
@@ -300,6 +312,25 @@ func _on_peer_left(peer: int) -> void:
 func _clear_outputs() -> void:
 	for peer in _outputs.keys():
 		_on_peer_left(peer)
+
+func _on_session_ended(_reason: String) -> void:
+	_clear_outputs()
+	_muted.clear()
+
+func _set_enabled(value: bool) -> void:
+	if value == enabled:
+		return
+	enabled = value
+	if enabled:
+		if _resume_capture:
+			_resume_capture = false
+			start_capture()
+		return
+	if talking:
+		_end_talk(false)
+	_resume_capture = capturing or _resume_capture
+	stop_capture()
+	_clear_outputs()
 
 ## Peer ids currently heard.
 func talkers() -> Array:
