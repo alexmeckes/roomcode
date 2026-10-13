@@ -16,6 +16,8 @@ jobs:
           node-version: 22
       - name: Signaling Worker test
         run: cd infra/signaling && npm ci && node test/signaling.test.mjs
+      - name: Signaling Worker Quick Play test
+        run: cd infra/signaling && timeout 300 node test/quick.test.mjs
       - name: Fetch webrtc-native and TwoVoIP extensions
         run: tools/fetch_extensions.sh webrtc && tools/fetch_extensions.sh twovoip
       - name: Import (builds the class cache)
