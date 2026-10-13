@@ -335,8 +335,8 @@ a table whose game stopped. No endpoint lists codes; a code is learned only by t
 `avoid` (up to 8 codes): a table hosted with `from` equal to `follow` first, otherwise the highest score,
 which is 100 per human at the table (at most 3), 150 for the searcher's continent, 50 for the first
 pool, 15 for a desktop host and a bonus for the stage. Then it forwards the searcher's own upgrade to
-that Room as a strict join. A refusal (full, banned, host away, another joiner from the same address
-still connecting) moves on to the next table, up to three tries, and the client sees one ordinary
+that Room as a strict join. A refusal (full, banned, host away, another guest from the same address
+joined in the last 20 s) moves on to the next table, up to three tries, and the client sees one ordinary
 `joined` frame, or `no_public_room`. There are no seat holds; the Room's capacity check settles the last
 seat. When nothing is listed and another search found nothing within 3 s, the Worker waits up to
 2.5 s for the first searcher's table to appear, so two players pressing at once end at one table.
