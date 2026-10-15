@@ -1157,7 +1157,7 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 
 **Properties**
 
-- `clock` = `Callable()` — Tests: returns the current time in seconds, in place of the real clock, for the beat, the connect timeout and the probe timeouts.
+- `clock` = `Callable()` — Tests: returns the current time in seconds, in place of the real clock, for the beat, the connect timeout, the relay retries and the probe timeouts.
 - `ice_policy` = `"all"` — "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes through the relay: a test of the TURN path, or a "hide my IP" option for players who want it.
 
 **Constants**
@@ -1167,6 +1167,8 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 - `LISTING_BEAT_S` = `5.0` — A listed room's host sends its listing this often (seconds), changed or not; the Worker drops a table whose host has not been heard from for LISTING_TTL_S (12). The session's frame drives it, so a frozen game loop stops the beat and the table falls out of search.
 - `CONNECT_DEADLINE_S` = `20.0` — The host of a listed room kicks, with a ban, a peer whose connection has not opened this long (seconds) after its peer_joined: a seat squatter.
 - `PROBE_TIMEOUT_S` = `3.0` — check_host and peek_quick give up (and answer "no answer") after this long (seconds).
+- `RELAY_RETRY_S` = `2.5` — Relay policy: the host builds a guest's connection again, on a fresh socket, when it has not opened this long (seconds) after the guest's answer and one side still has no relay candidate. Only relay candidates are exchanged, so such a connection can never open. A TURN allocation can fail outright (webrtc-native allocates over UDP only, and a TURN server may never answer a new socket, or answer 437), and a fresh socket gets fresh allocations.
+- `RELAY_RETRIES` = `2` — How many times the host builds one guest's connection again (see RELAY_RETRY_S).
 
 **Methods**
 
@@ -1181,7 +1183,7 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 - `path_info() -> String` — What ICE had to work with. webrtc-native does not expose the selected pair, so with policy "all" this reports the candidate types exchanged; "relay" means every packet is relayed.
 - `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage metering; project setting roomcode/app_key), max_peers (room cap, 8; 8 at the most for a listed room), public (a pool name: list the table for strangers; the addon adds "-r<PROTOCOL_VERSION>"), from (the code of the table this one replaces, for followers), plus lag-sim keys. room_created(code) fires once the Worker answers; room_info says whether the table got listed.
 - `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), or quick (pool names: seat me at the best listed table, first pool preferred; fails with "no_public_room" when none fits) with avoid (codes to skip), follow (the code of the table the host moved from) and connect_timeout_s (fail with "timeout" when no data channel opens that long after the joined frame; 0 = never), plus signal_url, ice_policy and the lag-sim keys.
-- `poll() -> void` — Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, probes); the session calls this every frame.
+- `poll() -> void` — Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, relay retries, probes); the session calls this every frame.
 - `leave() -> void` — Close signaling and every peer connection.
 
 ## NetHud

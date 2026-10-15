@@ -347,7 +347,12 @@ one another's address. When the Worker has no TURN credentials the table still w
 `relay: false`. Each `peer_joined`
 frame carries the ICE servers the Room fetched for that joiner, and the host uses them for the new
 guest's connection, so a table older than the credentials' lifetime still relays; a join at a relay
-table that gets no TURN is refused with `no_relay`.
+table that gets no TURN is refused with `no_relay`. A TURN allocation can fail outright: webrtc-native
+allocates over UDP only, from one socket per connection, and a TURN server may never answer a new
+socket or answer it 437. A relayed connection that has not opened `RELAY_RETRY_S` (2.5 s) after the
+guest's answer, with no relay candidate on one side, can never open, so the host builds it again on a
+fresh socket and offers it anew, `RELAY_RETRIES` (2) times at the most; the guest answers from a fresh
+connection of its own.
 
 **Addresses and bans.** A listed Room keeps each socket's address only as a salted hash (an IPv6
 address by its /64) that dies with the room. `Roomcode.kick(id, "kicked", true)` also bans that
