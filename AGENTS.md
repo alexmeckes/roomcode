@@ -26,11 +26,16 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
   `Main.opts` from the command line or the URL query (netcode settings too: `--tick-rate`,
   `--tick-mode`, `--interpolation`, `--delay-ticks`), adds `bot.gd` (scripted players for the
   scenarios; `--bot=latency` runs `latency_probe.gd`, the input-to-motion probe behind
-  `scenario_latency.sh` / `analyze_latency.py`) and runs timed kicks/leaves. `sample/minimal/` is the 60-line integration to copy from.
+  `scenario_latency.sh` / `analyze_latency.py`) and runs timed kicks/leaves, and a frozen loop
+  (`--freeze-at`). `--public`, `--quick`, `--avoid`, `--follow`, `--from` and `--regroup` drive public
+  tables from `main.gd`; `scenario_quick.sh` / `compare_logs.py quick` run five players through a table,
+  a move and a frozen host. `sample/minimal/` is the 60-line integration to copy from.
   `sample/bodies/` is NetInput + NetBody (side view, pushers and balls); `--bot` adds `bodies_bot.gd`,
   the player and logger behind `scenario_bodies.sh` / `compare_bodies.py`.
-- `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`), its Node test,
-  `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
+- `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`; `src/directory.ts`
+  the listed tables of Quick Play, one Durable Object per app key, memory only; `src/addr.ts` the
+  address key, an IPv6 address by its /64), its Node tests (`test/signaling.test.mjs`,
+  `test/quick.test.mjs`), `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
   (`test/integration/*.gd`), multi-process scenarios (`test/integration/scenario_*.sh` + bots +
   `compare_logs.py`), `test/run_all.sh` for everything, `test/bench/` the sizing benchmark.
@@ -49,6 +54,7 @@ test/run_all.sh                                # everything, with a table (about
 test/integration/scenario_grab_throw.sh        # one scenario; LAG/LOSS/JITTER env vars
 PORT=47100 test/run_all.sh                     # every ENet socket (scenarios, in-process and unit tests) is PORT + a fixed offset (default 47000)
 cd infra/signaling && node test/signaling.test.mjs && npx wrangler deploy
+cd infra/signaling && node test/quick.test.mjs # Quick Play in the Worker (its own wrangler dev on 8797; signaling.test.mjs uses 8799, scenario_quick.sh 8790)
 godot --headless --path . --export-release Web build/web/index.html && node tools/serve_web.mjs   # browser build (docs/web-demo.md)
 ```
 
@@ -80,6 +86,8 @@ second machine for `scenario_crossnet.sh`.
     results in at the start of the next one). Snapshot writers read `NetEntity.rigid_state(rb)`, and
     proxies sample through `sample_drawn()` / `render_tick()` so every entity drawn from one peer shows
     the same tick (the default `roomcode/interpolation = "adaptive"` shares it; "fixed" opts out).
+12. **A Worker frame followed by a close may be lost on desktop.** Anything a client needs at close time
+    also goes in the close reason.
 
 ## Conventions
 

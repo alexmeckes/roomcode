@@ -7,11 +7,24 @@ extends Node
 ## line or URL, the menu fills it from its fields. Keys: host, join, transport, port, signal, code,
 ## ice, lag, jitter, loss, name, no-lagsim. Feature tags "host" / "client" (editor: Debug >
 ## Customize Run Instances) work too.
+##
+## Public tables (WebRTC only, docs/concepts.md "Public tables and Quick Play"): `public=POOL` hosts a
+## listed table; `quick=POOL[,POOL]` seats this player at the best listed table in those pools, first
+## one preferred, and hosts a table of its own in the first pool when nothing fits; `avoid=CODE[,CODE]`
+## and `follow=CODE` steer that search, `from=CODE` marks a hosted table as the one that replaced CODE.
+## `regroup=host|follow` is what a guest does when its table's host is gone: host a new table with
+## `from` = the old code, or search with `follow` = the old code and the old table in `avoid`.
 
 @export var player_scene: PackedScene = preload("res://sample/player/player.tscn")
 @export var warehouse_scene: PackedScene = preload("res://sample/levels/warehouse.tscn")
+## A quick search waits this long (seconds) for the new host's table to be listed after `regroup=follow`.
+const REGROUP_FOLLOW_DELAY_S := 1.5
+## A quick join gives up on a table whose connection never opens within this many seconds of the joined frame.
+const QUICK_CONNECT_TIMEOUT_S := 8.0
+
 var _last_threw_from := 0
 var chat_log: Array[String] = []   ## what @rpc chat() delivered here (bots read it)
+var table_via := ""   ## how this table was reached: public, quick, quick_none, regroup_host, regroup_follow ("" for a private table); the harness logs it
 
 var opts := {}
 var menu: Control
@@ -55,15 +68,17 @@ func _ready() -> void:
 		opts["transport"] = "steam"
 		opts["code"] = str(launch_lobby)
 		_join()
-	elif OS.has_feature("host") or opts.has("host"):
+	elif OS.has_feature("host") or opts.has("host") or opts.has("public"):
+		table_via = "public" if opts.has("public") else ""
 		_host()
-	elif OS.has_feature("client") or opts.has("join"):
+	elif OS.has_feature("client") or opts.has("join") or opts.has("quick"):
+		table_via = "quick" if opts.has("quick") else ""
 		_join()
 	else:
 		_show_menu()
 
 func _make_transport() -> NetTransport:
-	var kind := String(opts.get("transport", "enet"))
+	var kind := String(opts.get("transport", "webrtc" if opts.has("public") or opts.has("quick") else "enet"))
 	if kind == "steam":
 		if not NetSteamTransport.is_available():
 			push_error("Steam transport unavailable: install GodotSteam (tools/fetch_extensions.sh godotsteam) and run Steam")
@@ -85,6 +100,12 @@ func _options() -> Dictionary:
 		"jitter_ms": float(opts.get("jitter", 0.0)),
 		"loss": float(opts.get("loss", 0.0)),
 		"lag_sim": not opts.has("no-lagsim"),
+		"public": String(opts.get("public", "")),
+		"from": String(opts.get("from", "")),
+		"quick": _names("quick"),
+		"avoid": _names("avoid"),
+		"follow": String(opts.get("follow", "")),
+		"connect_timeout_s": QUICK_CONNECT_TIMEOUT_S if opts.has("quick") else 0.0,
 	}
 
 func _host() -> void:
@@ -172,6 +193,9 @@ func _on_level_ready(_index: int) -> void:
 
 func _on_session_ended(reason: String) -> void:
 	print("session ended: " + reason)
+	var code = Roomcode.transport.get("room_code") if Roomcode.transport else ""
+	if _play_on(reason, code if code is String else ""):
+		return
 	if not opts.has("bot"):
 		_show_menu()
 
@@ -224,3 +248,47 @@ func _show_menu() -> void:
 func _setup_input() -> void:
 	# The player controller registers its own actions; the voice keys live here.
 	preload("res://sample/player/player_controller.gd").ensure_actions()
+
+## Public tables: what follows a session that ended. A quick search that found no seat hosts a table of
+## our own in the first pool; a guest whose host left (`old_code` is its table) regroups the way
+## `regroup` says. True when it started something. Deferred: this runs inside the old transport's poll.
+func _play_on(reason: String, old_code: String) -> bool:
+	var pools := _names("quick")
+	if pools.is_empty():
+		return false
+	if reason == "no_public_room":
+		_host_table.call_deferred("quick_none", pools[0], "")
+		return true
+	if reason != "host_left" or old_code == "":
+		return false
+	match String(opts.get("regroup", "")):
+		"host":
+			_host_table.call_deferred("regroup_host", pools[0], old_code)
+			return true
+		"follow":
+			get_tree().create_timer(REGROUP_FOLLOW_DELAY_S).timeout.connect(_follow_table.bind(old_code))
+			return true
+	return false
+
+## Host a listed table in `pool`; `from` is the table it replaces ("" for none).
+func _host_table(via: String, pool: String, from: String) -> void:
+	table_via = via
+	opts["public"] = pool
+	opts["from"] = from
+	_host()
+
+## Search for the table whose host moved from `old_code`, never going back to the old one.
+func _follow_table(old_code: String) -> void:
+	table_via = "regroup_follow"
+	opts["avoid"] = old_code
+	opts["follow"] = old_code
+	_join()
+
+## A comma-separated option as the Array[String] NetOptions expects.
+func _names(key: String) -> Array[String]:
+	var out: Array[String] = []
+	var v = opts.get(key, "")
+	if v is String:
+		for n in (v as String).split(",", false):
+			out.append(n)
+	return out

@@ -17,6 +17,14 @@ extends Resource
 @export var code := ""                 ## join: 6-character room code, or a Steam lobby id
 @export_enum("all", "relay") var ice_policy := "all"   ## "relay" forces every packet through TURN
 
+@export_group("Public tables")
+@export var public := ""               ## host: list this table under this pool, so strangers can join with `quick`. The addon adds "-r<PROTOCOL_VERSION>" to the pool name
+@export var from := ""                 ## host: the room code of the table this one replaces; followers searching with `follow` find it first. Kept only when that room vouches for this address
+@export var quick: Array[String] = []  ## join: seat me at the best listed table in these pools, first one preferred (no code needed). Fails with "no_public_room" when none fits
+@export var avoid: Array[String] = []  ## join with `quick`: room codes not to try (up to 8)
+@export var follow := ""               ## join with `quick`: try the table hosted with `from` = this code first
+@export var connect_timeout_s := 0.0   ## join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
+
 @export_group("Steam")
 @export_enum("private", "friends", "public", "invisible") var lobby_type := "friends"
 
@@ -31,6 +39,7 @@ func to_dict() -> Dictionary:
 	var d := {
 		"port": port, "address": address, "max_peers": max_peers,
 		"code": code, "ice_policy": ice_policy, "lobby_type": lobby_type,
+		"public": public, "from": from, "quick": quick, "avoid": avoid, "follow": follow, "connect_timeout_s": connect_timeout_s,
 		"lag_sim": lag_sim, "latency_ms": latency_ms, "jitter_ms": jitter_ms, "loss": loss, "duplicate": duplicate,
 	}
 	if signal_url != "":

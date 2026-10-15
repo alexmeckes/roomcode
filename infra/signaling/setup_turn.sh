@@ -14,10 +14,12 @@
 #   CLOUDFLARE_API_TOKEN=<token>     creates the key for you. The API token needs the
 #                                    "Realtime (Calls): Edit" permission on the account.
 #   TURN_KEY_NAME=<name>             name for a key created in API mode (default roomcode-signaling)
+#   WORKER=<name> SIGNAL_BASE=<wss url>  another Worker, e.g. staging: WORKER=roomcode-signaling-staging
+#                                    SIGNAL_BASE=wss://roomcode-signaling-staging.<account>.workers.dev
 set -euo pipefail
 cd "$(dirname "$0")"
 
-WORKER=roomcode-signaling
+WORKER=${WORKER:-roomcode-signaling}
 KEY_NAME=${TURN_KEY_NAME:-roomcode-signaling}
 
 json_field() { # json_field <field>  (reads the JSON document from stdin, prints result.<field>)

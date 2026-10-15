@@ -83,3 +83,48 @@ func test_anchor_and_bus_hooks() -> void:
 	AudioServer.remove_bus(AudioServer.get_bus_index("TestGhost"))
 	p3.queue_free(); anchor.queue_free(); v.free()
 	done()
+
+## Voice off: the microphone closes, incoming voice is dropped, the host relays none, nobody is heard.
+func test_enabled_false_drops_voice() -> void:
+	var session := NetSession.new()
+	session.is_host = true
+	session.local_id = 1
+	var v := NetVoice.new()
+	v.session = session
+	v.set_muted(2, true)   # a packet that gets through stops at the mute, before any audio player is needed
+	v._on_voice_packet(2, _voice_packet(2))
+	assert_eq([v.stats["rx"], v.stats["relayed"]], [1, 1], "enabled: heard and relayed")
+	var p3 := AudioStreamPlayer3D.new()
+	var radio := AudioStreamPlayer.new()
+	v._outputs[7] = {"player": p3, "radio_player": radio, "talking": true}
+	assert_eq(v.talkers(), [7], "a talker is heard")
+	v.capturing = true
+	v.enabled = false
+	assert_true(not v.capturing, "the microphone closes")
+	assert_eq(v.talkers(), [], "nobody is heard")
+	assert_true(v._outputs.is_empty(), "their players are released")
+	v._on_voice_packet(2, _voice_packet(2))
+	assert_eq([v.stats["rx"], v.stats["relayed"]], [1, 1], "disabled: dropped, nothing relayed")
+	assert_true(v.feed_frames(PackedVector2Array()) == false, "no frames go out")
+	v.enabled = true
+	assert_true(v.enabled and v._resume_capture == false, "enabled again, the microphone reopens if it was open")
+	p3.free(); radio.free(); v.free(); session.free()
+	done()
+
+## Mutes are keyed by peer ids, which the next room hands to someone else: they end with the session.
+func test_mutes_end_with_the_session() -> void:
+	var v := NetVoice.new()
+	v.set_muted(2, true)
+	assert_true(v.is_muted(2), "muted")
+	v._on_session_ended("left")
+	assert_true(not v.is_muted(2), "a stranger with the same id is not muted")
+	v.free()
+	done()
+
+## The body of a voice packet as the session hands it to the handler (after the type byte).
+func _voice_packet(talker: int) -> NetPacketReader:
+	var w := NetPacketWriter.new()
+	w.put_u8(NetSchema.Packet.VOICE); w.put_u32(talker); w.put_u16(1); w.put_u8(0); w.put_bytes_raw(PackedByteArray([1, 2, 3]))
+	var r := NetPacketReader.new(w.bytes())
+	r.get_u8()
+	return r

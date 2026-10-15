@@ -12,6 +12,8 @@ Free until you ship. Cheaper than Unity, simpler than Photon. Never a CCU cap.
   relay for the sessions that cannot connect directly. It is the only thing that costs money.
 - **Pro features are paid and never in the free repo**: host migration, console transports,
   the polished lobby kit, priority support. None of them ship yet.
+  Moving a public table's players to a new room when its host leaves is not host migration: nothing
+  is transferred and scores reset.
 
 ## Roomcode Cloud
 
@@ -41,6 +43,20 @@ Relayed traffic is the only cost that scales with how chatty your game is. Roomc
 are small (a full rigid body is 25 bytes; a four-player warehouse session is about 8 kB/s), and
 only sessions that fail direct connection are relayed, so the included allowances cover typical
 games with room to spare.
+
+## Public tables
+
+A public table is a room listed under a pool so strangers can find it without a code (Quick Play,
+`docs/concepts.md`). It meters like any other room: a session-hour is one room with two or more
+players connected, so a table with one human and bots counts nothing, and a table that moves its
+players to a new room counts the new room.
+
+One thing differs. Every guest at a public table is relayed through TURN, so strangers never learn
+each other's address, and that relayed traffic counts against your allowance and its overage like any
+other. The allowances above assume that about 15% of sessions relay, at 0.05 GB per session-hour.
+At a public table every guest relays. A game that sends each guest 16 to 17 kB/s draws about 0.1 GB per
+guest-hour, so a session-hour at a table with one to seven guests draws 0.06 to 0.8 GB. Plan the
+relayed-traffic line of a public-table game on that, not on 15%.
 
 ## Why the free tier is this size
 

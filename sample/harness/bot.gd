@@ -490,6 +490,12 @@ func _set_phase(p: String) -> void:
 	_phase = p
 	_phase_t = 0.0
 
+## An event from another node (the harness: tables, host silence, a freeze), written like the bot's own.
+func log_event(event: String, extra: Dictionary = {}) -> void:
+	var d := {"event": event, "t": snappedf(_t, 0.01)}
+	d.merge(extra)
+	_write(d)
+
 func _write(d: Dictionary) -> void:
 	var line := JSON.stringify(d)
 	if _log:

@@ -15,9 +15,10 @@ mkdir -p test/out; fail=0
 alarm 180 "$GODOT" --headless --path . --editor --quit >/dev/null 2>&1
 step "unit tests"            alarm 120 "$GODOT" --headless --path . -s test/run_tests.gd
 step "worker protocol test"  sh -c 'cd infra/signaling && node test/signaling.test.mjs'
+step "worker quick play test" sh -c 'cd infra/signaling && node test/quick.test.mjs'
 step "integration (in-process)" test/run_integration.sh
 step "minimal sample smoke"  test/integration/minimal_smoke.sh
-for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit bodies; do
+for s in grab_throw contest webrtc cohold levelchange voice stress hazard rejoin hostquit bodies quick; do
   step "scenario $s" sh -c "test/integration/scenario_$s.sh 2>&1 | grep -q '^PASS'"
 done
 # The latency probe with the opt-in tick mode (every scenario, this one too, draws with the default

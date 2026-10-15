@@ -8,19 +8,79 @@
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "LIMITER", "class_name": "Limiter" },
-      { "name": "USAGE", "class_name": "Usage" }
+      { "name": "USAGE", "class_name": "Usage" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Limiter"] },
-    { "tag": "v3", "new_sqlite_classes": ["Usage"] }
+    { "tag": "v3", "new_sqlite_classes": ["Usage"] },
+    // The Directory stores nothing (memory only); SQLite matches the other three.
+    { "tag": "v4", "new_sqlite_classes": ["Directory"] }
   ],
-  // Per-IP limits per minute (override with --var for tests).
-  "vars": { "CREATE_LIMIT_PER_MIN": "30", "JOIN_LIMIT_PER_MIN": "120" },
+  // The repo is the source of truth for these: `wrangler deploy` replaces every var with the config's,
+  // so a switch flipped in the dashboard is undone by the next deploy. A flip is a one-line commit and a
+  // deploy. Tests override them with --var.
+  //   QUICK                        "on" turns Quick Play on; "off": /quick answers quick_off, listed creates come out unlisted
+  //   QUICK_OFF_POOLS              the same, per pool (comma-separated, e.g. "full-w2-r6")
+  //   PUBLIC_RELAY                 "0" stops forcing relay at open tables (change the privacy page the same day)
+  //   LISTING_TTL_S                a Directory row's lifetime without a host beat
+  //   QUICK_LIMIT_PER_MIN          per address, /quick and its peek
+  //   PUBLIC_CREATE_LIMIT_PER_MIN  per address, listed creates, on top of CREATE_LIMIT_PER_MIN
+  //   TURN_TTL_S                   TURN credential lifetime
+  "vars": {
+    "CREATE_LIMIT_PER_MIN": "30",
+    "JOIN_LIMIT_PER_MIN": "120",
+    "QUICK": "off",
+    "QUICK_OFF_POOLS": "",
+    "PUBLIC_RELAY": "1",
+    "LISTING_TTL_S": "12",
+    "QUICK_LIMIT_PER_MIN": "60",
+    "PUBLIC_CREATE_LIMIT_PER_MIN": "6",
+    "TURN_TTL_S": "14400"
+  },
   "observability": { "enabled": true },
   // Public hostname on the roomcode.dev zone (Workers custom domain; DNS and TLS are automatic).
   "routes": [{ "pattern": "signal.roomcode.dev", "custom_domain": true }],
-  "workers_dev": true
+  "workers_dev": true,
   // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only.
+
+  "env": {
+    // Staging: npx wrangler deploy --env staging, on workers.dev only. Wrangler inherits `routes` into an
+    // environment but not Durable Object bindings or vars, so this block repeats them, and its empty
+    // `routes` keeps a staging deploy off signal.roomcode.dev (check with --dry-run first). Its own TURN
+    // secrets: wrangler secret put TURN_KEY_ID --env staging (and TURN_KEY_API_TOKEN).
+    "staging": {
+      "name": "roomcode-signaling-staging",
+      "workers_dev": true,
+      "routes": [],
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOMS", "class_name": "Room" },
+          { "name": "LIMITER", "class_name": "Limiter" },
+          { "name": "USAGE", "class_name": "Usage" },
+          { "name": "DIRECTORY", "class_name": "Directory" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["Room"] },
+        { "tag": "v2", "new_sqlite_classes": ["Limiter"] },
+        { "tag": "v3", "new_sqlite_classes": ["Usage"] },
+        { "tag": "v4", "new_sqlite_classes": ["Directory"] }
+      ],
+      // Quick Play on, and TURN credentials that expire in 10 minutes so step 13 can watch a table outlive them.
+      "vars": {
+        "CREATE_LIMIT_PER_MIN": "30",
+        "JOIN_LIMIT_PER_MIN": "120",
+        "QUICK": "on",
+        "QUICK_OFF_POOLS": "",
+        "PUBLIC_RELAY": "1",
+        "LISTING_TTL_S": "12",
+        "QUICK_LIMIT_PER_MIN": "60",
+        "PUBLIC_CREATE_LIMIT_PER_MIN": "6",
+        "TURN_TTL_S": "600"
+      }
+    }
+  }
 }

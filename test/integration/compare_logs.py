@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Compares bot logs. Usage: compare_logs.py MODE host.jsonl client.jsonl
 MODE grab_throw: the client grabbed, threw; final positions agree; both at rest.
-MODE contest:    first grab denied, second grab succeeded, throw, final positions agree, host at rest."""
+MODE contest:    first grab denied, second grab succeeded, throw, final positions agree, host at rest.
+MODE quick:      compare_logs.py quick A.jsonl B.jsonl C.jsonl D.jsonl E.jsonl (scenario_quick.sh): the five players'
+                 tables, moves and the frozen host, from their "table", "session_ended" and "host_silent" events."""
 import json, sys, math
 
 def load(path):
@@ -16,7 +18,52 @@ def load(path):
 def dist(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
+def check_quick(paths):
+    """A hosts t1; B and C land in it; D (t2) finds nothing and hosts its own; A exits and B hosts a new table
+    that C follows; B freezes, C hears the silence, and E is not seated at the frozen table."""
+    ev = {n: load(p)[1] for n, p in zip("ABCDE", paths)}
+    fail = []
+    def tables(n):
+        return [e for e in ev[n] if e["event"] == "table"]
+    def ended(n):
+        return [e["reason"] for e in ev[n] if e["event"] == "session_ended"]
+    def table(n, i, host, via):
+        t = tables(n)
+        if len(t) <= i:
+            fail.append(f"{n} has {len(t)} tables, expected a table number {i + 1}")
+            return {"code": f"?{n}{i}"}
+        if t[i]["host"] != host or t[i]["via"] != via or not t[i]["listed"]:
+            fail.append(f"{n}'s table {i + 1} should be {'hosted' if host else 'joined'} via {via} and listed: {t[i]}")
+        return t[i]
+    ca = table("A", 0, True, "public")["code"]
+    for n in "BC":
+        t = table(n, 0, False, "quick")
+        if t["code"] != ca: fail.append(f"{n} landed in {t['code']}, not A's table {ca}")
+    if ended("D")[:1] != ["no_public_room"]: fail.append(f"D's search in t2 should end no_public_room, got {ended('D')[:1]}")
+    cd = table("D", 0, True, "quick_none")["code"]
+    if cd == ca: fail.append("D hosted A's code")
+    for n in "BC":
+        if "host_left" not in ended(n): fail.append(f"{n} never saw A's table close (session_ended host_left): {ended(n)}")
+    cb = table("B", 1, True, "regroup_host")["code"]
+    if cb == ca: fail.append("B's new table has A's code")
+    c2 = table("C", 1, False, "regroup_follow")
+    if c2["code"] != cb: fail.append(f"C followed to {c2['code']}, not B's new table {cb}")
+    if not any(e["event"] == "freeze" for e in ev["B"]): fail.append("B never froze")
+    follow_at = next((k for k, e in enumerate(ev["C"]) if e["event"] == "table" and e["via"] == "regroup_follow"), len(ev["C"]))
+    silent = max([e["s"] for e in ev["C"][follow_at:] if e["event"] == "host_silent"] or [0.0])
+    if silent <= 3.0: fail.append(f"C's host_silent_s should pass 3 during B's freeze, peaked at {silent}")
+    if ended("E")[:1] != ["no_public_room"]: fail.append(f"E's search in t1 should end no_public_room (the frozen table is refused), got {ended('E')[:1]}")
+    if any(t["code"] == cb for t in tables("E")): fail.append(f"E was seated at the frozen table {cb}")
+    ce = table("E", 0, True, "quick_none")["code"]
+    print(f"A hosted {ca}; B and C joined it; D found no table in t2 and hosted {cd}; A exited, B hosted {cb} and C followed;")
+    print(f"B froze, C's host_silent_s peaked at {silent} s; E was refused {cb} and hosted {ce}")
+    if fail:
+        print("FAIL:\n  " + "\n  ".join(fail)); sys.exit(1)
+    print("PASS"); sys.exit(0)
+
 mode = sys.argv[1]
+if mode == "quick":
+    check_quick(sys.argv[2:])
 host_rows, host_ev = load(sys.argv[2])
 cli_rows, cli_ev = load(sys.argv[3])
 fail = []
