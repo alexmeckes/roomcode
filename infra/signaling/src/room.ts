@@ -48,6 +48,7 @@ const PENDING_MS = 20000;              // one address, one socket still connecti
 const TIMEOUT_WINDOW_MS = 5 * 60 * 1000;
 const FORWARD_MS = 1000;               // at most one Directory beat a second
 const MAX_BANS = 32;
+const TURN_FETCH_TIMEOUT_MS = 3000;   // the TURN credential request; past it, STUN only
 const MAX_MEMBERS = 16;
 const STAGE_RE = /^[a-z_]{1,12}$/;
 
@@ -88,6 +89,8 @@ export class Room {
     }
   }
 
+  // A stalled credential request falls back to STUN: a listed room is then created relay:false, and a join
+  // at a relay table is refused no_relay, instead of every create and join waiting on the API.
   private async iceServers(): Promise<unknown[]> {
     const stun = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
     const id = this.env.TURN_KEY_ID;
@@ -98,6 +101,7 @@ export class Room {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: Number(this.env.TURN_TTL_S ?? 14400) }),
+        signal: AbortSignal.timeout(TURN_FETCH_TIMEOUT_MS),   // a slow API must not stall creates and joins
       });
       if (!res.ok) return stun;
       const json = (await res.json()) as { iceServers?: unknown[] };

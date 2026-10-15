@@ -32,8 +32,8 @@
   "vars": {
     "CREATE_LIMIT_PER_MIN": "30",
     "JOIN_LIMIT_PER_MIN": "120",
-    "QUICK": "off",
-    "QUICK_OFF_POOLS": "",
+    "QUICK": "on",
+    "QUICK_OFF_POOLS": "full-w2-r6",
     "PUBLIC_RELAY": "1",
     "LISTING_TTL_S": "12",
     "QUICK_LIMIT_PER_MIN": "60",
