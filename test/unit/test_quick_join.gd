@@ -172,6 +172,71 @@ func test_squatter_is_kicked_and_banned() -> void:
 	_server.stop()
 	done()
 
+## Relay policy: a guest's connection with no relay candidate on one side RELAY_RETRY_S after the guest's
+## answer is built again and offered anew, RELAY_RETRIES times at the most, and ICE the guest sent before
+## its new answer (the dropped connection's) is ignored. Relay candidates both ways, or policy all, leave
+## a connection to ICE. A guest takes a new offer on a fresh connection of its own.
+func test_relay_connection_rebuilt() -> void:
+	_listen()
+	var t := _hosting("demo")
+	_ws.send_text(JSON.stringify(_created_frame(true, true, TURN)))   # nothing serves TURN here: no relay candidate
+	_pump(t.poll, func() -> bool: return t.peer != null)
+	_ws.send_text(JSON.stringify({"t": "peer_joined", "peer": 2, "ice": TURN}))
+	var offer := _frame_of(t, "offer")
+	assert_eq(int(offer.get("to", 0)), 2, "the first offer")
+	_ws.send_text(JSON.stringify({"t": "answer", "from": 2, "sdp": _answer_for(String(offer.get("sdp", "")))}))
+	_pump(t.poll, func() -> bool: return t._relay_watch.has(2))
+	var first: WebRTCPeerConnection = t._conns[2]
+	t.ice_stats[2] = {"local": {"relay": 1}, "remote": {"relay": 1}}
+	_clk = NetWebRTCTransport.RELAY_RETRY_S
+	assert_eq(_frames_of(_sent(_tick.bind(t)), "offer"), [], "relay candidates both ways: left to ICE")
+	t.ice_stats[2] = {"local": {"host": 1}, "remote": {"relay": 2}}
+	_clk = NetWebRTCTransport.RELAY_RETRY_S + 0.1
+	var offers := _frames_of(_sent(_tick.bind(t)), "offer")
+	assert_eq(offers.size(), 1, "none here: a new offer")
+	assert_true(t._conns[2] != first, "on a fresh connection")
+	assert_eq(first.get_connection_state(), WebRTCPeerConnection.STATE_CLOSED, "the old one closed")
+	_ws.send_text(JSON.stringify({"t": "ice", "from": 2, "mid": "0", "index": 0, "sdp": "candidate:1 1 udp 1 192.0.2.1 5000 typ relay raddr 0.0.0.0 rport 0"}))
+	_sent(_tick.bind(t))
+	assert_eq([t.ice_stats[2]["remote"], t._pending_ice[2]], [{}, []], "the guest's ICE from before its new answer is ignored")
+	for n in NetWebRTCTransport.RELAY_RETRIES:
+		var sdp := String(offers[0].get("sdp", "")) if offers.size() == 1 else ""
+		_ws.send_text(JSON.stringify({"t": "answer", "from": 2, "sdp": _answer_for(sdp)}))
+		_pump(t.poll, func() -> bool: return float(t._relay_watch.get(2, {}).get("at", -1.0)) >= 0.0)
+		_clk += NetWebRTCTransport.RELAY_RETRY_S + 0.1
+		offers = _frames_of(_sent(_tick.bind(t)), "offer")
+		assert_eq(offers.size(), 1 if n + 2 <= NetWebRTCTransport.RELAY_RETRIES else 0, "rebuild %d of %d at the most" % [n + 2, NetWebRTCTransport.RELAY_RETRIES])
+	t._on_rtc_peer_connected(2)
+	assert_true(not t._relay_watch.has(2), "an open connection is no longer watched")
+	t.leave()
+	# A private room's connection is left alone.
+	t = _hosting("")
+	_ws.send_text(JSON.stringify(_created_frame(false, false, TURN)))
+	_pump(t.poll, func() -> bool: return t.peer != null)
+	_ws.send_text(JSON.stringify({"t": "peer_joined", "peer": 2, "ice": TURN}))
+	offer = _frame_of(t, "offer")
+	_ws.send_text(JSON.stringify({"t": "answer", "from": 2, "sdp": _answer_for(String(offer.get("sdp", "")))}))
+	_pump(t.poll, func() -> bool: return t._remote_set.get(2, false))
+	_clk = 30.0
+	assert_eq(_frames_of(_sent(_tick.bind(t)), "offer"), [], "policy all: no rebuild")
+	t.leave()
+	# A guest answers a second offer from a fresh connection, quietly.
+	t = _joining({"quick": ["demo"]})
+	var failed: Array = []
+	t.failed.connect(func(reason: String): failed.append(reason))
+	_ws.send_text(JSON.stringify(_joined_frame(true, true)))
+	_pump(t.poll, func() -> bool: return t.peer != null)
+	_ws.send_text(JSON.stringify({"t": "offer", "from": 1, "sdp": _offer_sdp()}))
+	assert_eq(_frame_of(t, "answer").get("to"), 1.0, "the first answer")
+	var mine: WebRTCPeerConnection = t._conns[1]
+	_ws.send_text(JSON.stringify({"t": "offer", "from": 1, "sdp": _offer_sdp()}))
+	assert_eq(_frame_of(t, "answer").get("to"), 1.0, "a second answer")
+	assert_true(t._conns[1] != mine and mine.get_connection_state() == WebRTCPeerConnection.STATE_CLOSED, "from a fresh connection")
+	assert_true(t._rtc.has_peer(1) and failed.is_empty(), "the session goes on")
+	t.leave()
+	_server.stop()
+	done()
+
 func _listen() -> void:
 	assert_eq(_server.listen(ws_port, "127.0.0.1"), OK, "listen")
 
@@ -237,3 +302,47 @@ func _sent(poll: Callable) -> Array:
 
 func _frames_of(frames: Array, type: String) -> Array:
 	return frames.filter(func(f: Dictionary) -> bool: return f.get("t") == type)
+
+## Polls the transport until it sends a frame of `type` (3 s at the most) and returns it, or {}.
+func _frame_of(t: NetWebRTCTransport, type: String) -> Dictionary:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 3000:
+		var got := _frames_of(_sent(_tick.bind(t)), type)
+		if not got.is_empty():
+			return got[0]
+	return {}
+
+## The transport and its WebRTC peer (whose poll runs the connections), as the session does each frame.
+func _tick(t: NetWebRTCTransport) -> void:
+	t.poll()
+	if t.peer:
+		t.peer.poll()
+
+## An answer to `offer` from a connection of the test's own.
+func _answer_for(offer: String) -> String:
+	var pc := WebRTCPeerConnection.new()
+	pc.initialize({"iceServers": []})
+	var out := [""]
+	pc.session_description_created.connect(func(type: String, sdp: String) -> void: out[0] = sdp if type == "answer" else out[0])
+	pc.set_remote_description("offer", offer)
+	var t0 := Time.get_ticks_msec()
+	while out[0] == "" and Time.get_ticks_msec() - t0 < 3000:
+		pc.poll()
+		OS.delay_msec(2)
+	pc.close()
+	return out[0]
+
+## An offer with one data channel from a connection of the test's own.
+func _offer_sdp() -> String:
+	var pc := WebRTCPeerConnection.new()
+	pc.initialize({"iceServers": []})
+	pc.create_data_channel("x", {"negotiated": true, "id": 1})
+	var out := [""]
+	pc.session_description_created.connect(func(type: String, sdp: String) -> void: out[0] = sdp if type == "offer" else out[0])
+	pc.create_offer()
+	var t0 := Time.get_ticks_msec()
+	while out[0] == "" and Time.get_ticks_msec() - t0 < 3000:
+		pc.poll()
+		OS.delay_msec(2)
+	pc.close()
+	return out[0]
