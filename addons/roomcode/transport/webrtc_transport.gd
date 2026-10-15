@@ -21,13 +21,21 @@ const LISTING_BEAT_S := 5.0
 const CONNECT_DEADLINE_S := 20.0
 ## check_host and peek_quick give up (and answer "no answer") after this long (seconds).
 const PROBE_TIMEOUT_S := 3.0
+## Relay policy: the host builds a guest's connection again, on a fresh socket, when it has not opened
+## this long (seconds) after the guest's answer and one side still has no relay candidate. Only relay
+## candidates are exchanged, so such a connection can never open. A TURN allocation can fail outright
+## (webrtc-native allocates over UDP only, and a TURN server may never answer a new socket, or answer
+## 437), and a fresh socket gets fresh allocations.
+const RELAY_RETRY_S := 2.5
+## How many times the host builds one guest's connection again (see RELAY_RETRY_S).
+const RELAY_RETRIES := 2
 
 var signal_url := DEFAULT_SIGNAL_URL
 var room_code := ""
 var local_peer_id := 0
 var signaling := NetSignalingClient.new()
 ## Tests: returns the current time in seconds, in place of the real clock, for the beat, the connect
-## timeout and the probe timeouts.
+## timeout, the relay retries and the probe timeouts.
 var clock := Callable()
 
 var _rtc: WebRTCMultiplayerPeer
@@ -44,6 +52,7 @@ var _listing_stage := "warmup"
 var _listing_sent_s := 0.0
 var _beating := false          # host of a listed room, until leave(): poll() repeats the listing
 var _pending := {}             # host of a listed room: peer id -> when its peer_joined arrived
+var _relay_watch := {}         # host, relay policy: peer id -> {"at": its answer (-1 until the rebuilt one's), "tries": rebuilds}
 var _probes := {}              # probe id -> {"client": NetSignalingClient, "kind": "host" or "peek", "deadline": float}
 var _next_probe := 1
 ## "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes
@@ -155,8 +164,8 @@ func join(opts: Dictionary = {}) -> Error:
 	_connect_signals()
 	return signaling.connect_join(signal_url, room_code)
 
-## Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, probes);
-## the session calls this every frame.
+## Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, relay
+## retries, probes); the session calls this every frame.
 func poll() -> void:
 	signaling.poll()
 	var now := _now_s()
@@ -164,6 +173,7 @@ func poll() -> void:
 		if _beating and now - _listing_sent_s >= LISTING_BEAT_S:
 			_send_listing()
 		_kick_squatters(now)
+		_retry_relays(now)
 	elif _joined_at_s >= 0.0 and _connect_timeout_s > 0.0 and now - _joined_at_s >= _connect_timeout_s:
 		_joined_at_s = -1.0
 		signaling.send_leave("timeout")
@@ -177,6 +187,7 @@ func leave() -> void:
 		(p["client"] as NetSignalingClient).close()
 	_probes.clear()
 	_pending.clear()
+	_relay_watch.clear()
 	_beating = false
 	_joined_at_s = -1.0
 	for c in _conns.values():
@@ -253,6 +264,7 @@ func _apply_room_info() -> void:
 
 func _on_rtc_peer_connected(id: int) -> void:
 	_pending.erase(id)
+	_relay_watch.erase(id)
 	if id == 1 and not _is_host:
 		_joined_at_s = -1.0
 	_print_path(id)
@@ -297,6 +309,8 @@ func _apply_remote(remote: int, type: String, sdp: String) -> void:
 	for cand in _pending_ice.get(remote, []):
 		c.add_ice_candidate(cand[0], cand[1], cand[2])
 	_pending_ice[remote] = []
+	if _is_host and type == "answer" and ice_policy == "relay":
+		_relay_watch[remote] = {"at": _now_s(), "tries": int(_relay_watch.get(remote, {}).get("tries", 0))}
 
 func _on_peer_joined(id: int) -> void:
 	if not _is_host or _rtc == null:
@@ -316,6 +330,13 @@ func _on_peer_joined(id: int) -> void:
 func _on_offer(from: int, sdp: String) -> void:
 	if _is_host or from != 1 or _rtc == null:
 		return
+	var old: WebRTCPeerConnection = _conns.get(1)
+	if old:
+		# The host built our connection again (see RELAY_RETRY_S): a fresh one, unless ours opened.
+		if old.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED:
+			return
+		_rtc.remove_peer(1)
+		old.close()
 	var c := _new_connection(1)
 	if c == null:
 		return
@@ -328,6 +349,8 @@ func _on_answer(from: int, sdp: String) -> void:
 func _on_ice(from: int, mid: String, index: int, sdp: String) -> void:
 	if not _conns.has(from):
 		return
+	if _is_host and float(_relay_watch.get(from, {}).get("at", 0.0)) < 0.0:
+		return   # sent before the guest heard of the rebuild: the dropped connection's
 	var typ := _candidate_type(sdp)
 	_count_candidate(from, "remote", typ)
 	if ice_policy == "relay" and typ != "relay":
@@ -339,6 +362,7 @@ func _on_ice(from: int, mid: String, index: int, sdp: String) -> void:
 
 func _on_peer_left(id: int) -> void:
 	_pending.erase(id)
+	_relay_watch.erase(id)
 	if _is_host and _rtc and _rtc.has_peer(id):
 		_rtc.remove_peer(id)
 	_conns.erase(id)
@@ -383,6 +407,33 @@ func _kick_squatters(now: float) -> void:
 		if now - float(_pending[id]) >= CONNECT_DEADLINE_S:
 			_pending.erase(id)
 			kick(id, true)
+
+## Host, relay policy: a guest's connection that has not opened RELAY_RETRY_S after its answer, with no
+## relay candidate gathered here or received from the guest, is built again: a fresh connection (a new
+## socket, new TURN allocations) and a new offer, which the guest answers from a fresh connection of
+## its own (_on_offer).
+func _retry_relays(now: float) -> void:
+	for id in _relay_watch.keys():
+		var w: Dictionary = _relay_watch[id]
+		var tries := int(w["tries"])
+		if float(w["at"]) < 0.0 or now - float(w["at"]) < RELAY_RETRY_S or tries >= RELAY_RETRIES or not _conns.has(id):
+			continue
+		var st: Dictionary = ice_stats.get(id, {"local": {}, "remote": {}})
+		var here := int(st["local"].get("relay", 0)) > 0
+		var there := int(st["remote"].get("relay", 0)) > 0
+		if here and there:
+			continue   # a relay path can form; ICE is still checking
+		print("roomcode webrtc: peer %d has no relay candidate %s %.1f s after its answer; connecting again (%d of %d)" % [
+			id, "here" if not here else "from the guest", now - float(w["at"]), tries + 1, RELAY_RETRIES])
+		if _rtc.has_peer(id):
+			_rtc.remove_peer(id)
+		(_conns[id] as WebRTCPeerConnection).close()
+		_relay_watch[id] = {"at": -1.0, "tries": tries + 1}
+		var c := _new_connection(id)
+		if c == null:
+			continue
+		_rtc.add_peer(c, id)
+		c.create_offer()
 
 func _add_probe(client: NetSignalingClient, kind: String) -> void:
 	var id := _next_probe
