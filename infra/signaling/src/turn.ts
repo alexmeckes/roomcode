@@ -6,7 +6,7 @@ export function turnCap(apps: string | undefined, app: string): number {
   if (!apps) return Infinity;
   for (const entry of apps.split(",")) {
     const [key, cap] = entry.trim().split(":");
-    if (key === app) return Number(cap);
+    if (key === app) return Number(cap) || 0;
   }
   return 0;
 }

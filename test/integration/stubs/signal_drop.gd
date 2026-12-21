@@ -5,7 +5,7 @@ extends SceneTree
 ##   2. the guest's connection drops: both play on
 ##   3. the host's connection drops and the host is silent too: the guest leaves with "host_left"
 
-const PLAY_ON_S := 5.0   # longer than NetWebRTCTransport.DOUBT_S
+const PLAY_ON_S := 6.0   # longer than NetWebRTCTransport.DOUBT_S
 
 ## A TCP relay to the Worker whose cut() drops the connections it carries.
 class Hop:

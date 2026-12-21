@@ -59,3 +59,24 @@ func test_mirrored_array_changed_in_place() -> void:
 	(a[1] as Array).append(3)
 	assert_true(not NetState._same(a, c), "the copy is deep")
 	done()
+
+## A mirrored property converts what it is given (int to float, a clamping setter): that is the value
+## kept and sent, once, and giving it again is no change.
+func test_mirrored_property_has_the_last_word() -> void:
+	var script := GDScript.new()
+	script.source_code = "extends Node\nvar hp := 5.0:\n\tset(v): hp = minf(v, 100.0)\n"
+	script.reload()
+	var owner := Node.new()
+	owner.set_script(script)
+	var st := NetState.new()
+	st.node = owner
+	st.sync_properties = ["hp"]
+	var got := []
+	st.changed.connect(func(_k, v, _old): got.append(v))
+	assert_true(st._apply("hp", 50), "an int into a float property")
+	assert_true(not st._apply("hp", 50) and not st._apply("hp", 50.0), "again, as either type")
+	assert_true(st._apply("hp", 150))
+	assert_eq(got, [50.0, 100.0], "converted and clamped, each once")
+	assert_true(NetState._same(st._sent["hp"], owner.get("hp")), "the tick has nothing left to send")
+	st.free(); owner.free()
+	done()

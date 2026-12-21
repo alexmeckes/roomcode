@@ -329,6 +329,22 @@ async function bansAndLimits() {
   ok((await quick(["t-ban-r6"], { ip: griefer })).reason === "no_public_room", "/quick skips the table that banned you");
   ok((await joinCode(b.code, { ip: "2001:db8:aa:2::5" })).m.t === "joined", "the neighbouring /64 may join");
 
+  // A resumable table: a ban reaches a guest that has no socket, and spares the host behind its address.
+  const shared = "198.51.100.7";
+  const rh = await connect(`/create?app=${APP}&max=8&pool=t-ban2-r6&plat=desk&resume=1`, { ip: shared });
+  const rm = await rh.next();
+  const rg = await joinCode(rm.code, { ip: shared });
+  const other = await joinCode(rm.code);
+  await rh.next(); await rh.next();
+  for (const c of [rg.c, other.c]) { c.close(); await rh.next(); }
+  rh.send({ t: "kick", peer: rg.m.peer, ban: true });
+  rh.send({ t: "kick", peer: other.m.peer, ban: true });
+  await heard();
+  ok((await joinCode(rm.code, { ip: other.c.ip })).m.reason === "banned", "a ban reaches a guest whose socket is gone");
+  ok(await refusal(`/resume/${rm.code}?peer=${other.m.peer}&token=${other.m.resume}`, { ip: freshIp() }) === "no_such_room", "...and its token is dead from any address");
+  const rh2 = await connect(`/resume/${rm.code}?peer=1&token=${rm.resume}`, { ip: shared });
+  ok((await rh2.next()).t === "resumed", "the host resumes from an address it banned");
+
   const pv = await host("");
   const w = await joinCode(pv.code);
   await pv.next();

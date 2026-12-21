@@ -55,7 +55,7 @@ func test_resume_after_a_drop() -> void:
 	_ws = null
 	var events: Array = []
 	var client := _client(events)
-	client.resumed.connect(func(peers: Array): events.append("resumed %s" % [peers]))
+	client.resumed.connect(func(peers: Array, away: Array): events.append("resumed %s %s" % [peers, away]))
 	client.connect_create(_url())
 	_pump(client.poll, _open)
 	_ws.send_text(JSON.stringify({"t": "created", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1], "resume": "f00d"}))
@@ -64,15 +64,15 @@ func test_resume_after_a_drop() -> void:
 	_pump(client.poll, _open)
 	assert_true(_open() and _ws.get_requested_url().ends_with("/resume/ABCDEF?peer=1&token=f00d"), "back at /resume by itself")
 	assert_eq(events, [], "the drop itself is not news")
-	_ws.send_text(JSON.stringify({"t": "resumed", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1, 2], "resume": "f00d"}))
+	_ws.send_text(JSON.stringify({"t": "resumed", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1, 2], "away": [3], "resume": "f00d"}))
 	_pump(client.poll, func() -> bool: return not events.is_empty())
-	assert_eq(events, ["resumed [1.0, 2.0]"], "resumed, with the peers there now")
+	assert_eq(events, ["resumed [1, 2] [3]"], "resumed, with the peers there now")
 	_drop()
 	_pump(client.poll, _open)
 	_ws.send_text(JSON.stringify({"t": "error", "reason": "no_such_room"}))
 	_ws.close(4004, "no_such_room")
 	_pump(client.poll, _ended.bind(events))
-	assert_eq(events, ["resumed [1.0, 2.0]", "disconnected 4004"], "refused: over, and not a refused join")
+	assert_eq(events, ["resumed [1, 2] [3]", "disconnected 4004"], "refused: over, and not a refused join")
 	# Without a token (an older Worker) a drop is final, as is one after close().
 	for token in ["", "f00d"]:
 		_ws = null

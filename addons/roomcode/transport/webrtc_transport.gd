@@ -32,10 +32,9 @@ const RELAY_RETRIES := 2
 ## frame; the connect_timeout_s option changes it.
 const CONNECT_TIMEOUT_S := 30.0
 ## The Worker sees signaling sockets, not the game. When it says a peer is gone while that peer's data
-## channels are open, the peer is only doubted: DOUBT_S later it is dropped if nothing was heard from it
-## in the last HEARD_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
-const DOUBT_S := 3.0
-const HEARD_S := 2.0
+## channels are open, the peer is only doubted: until the Worker has it back, it is dropped once nothing
+## was heard from it for DOUBT_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
+const DOUBT_S := 4.0
 
 var signal_url := NetSchema.signal_url()
 var room_code := ""
@@ -64,6 +63,8 @@ var _probes := {}              # probe id -> {"client": NetSignalingClient, "kin
 var _next_probe := 1
 var _doubts := {}              # remote peer id -> {"at": when the Worker said it was gone, "reason": String}
 var _heard := {}               # remote peer id -> when its latest packet arrived
+var _kicked := {}              # host: peer id -> ban, every kick so far (the Worker may have missed one)
+var _polled_at := 0.0
 ## "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes
 ## through the relay: a test of the TURN path, or a "hide my IP" option for players who want it.
 var ice_policy := "all"
@@ -89,6 +90,7 @@ func supports_invites() -> bool:
 ## until it closes (listed rooms only; a private room ignores it).
 func kick(id: int, ban: bool = false) -> void:
 	if _is_host:
+		_kicked[id] = ban
 		signaling.send({"t": "kick", "peer": id, "ban": ban})
 
 ## Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: Bonkaboo
@@ -204,6 +206,7 @@ func leave() -> void:
 	_relay_watch.clear()
 	_doubts.clear()
 	_heard.clear()
+	_kicked.clear()
 	_beating = false
 	_joined_at_s = -1.0
 	for c in _conns.values():
@@ -226,6 +229,7 @@ func _connect_signals() -> void:
 	signaling.kicked.connect(_fail.bind("kicked"))
 	signaling.closed.connect(_on_signaling_closed)
 	signaling.host_away.connect(_on_host_away)
+	signaling.host_back.connect(_on_host_back)
 	signaling.resumed.connect(_on_resumed)
 	signaling.disconnected.connect(_on_signaling_disconnected)
 
@@ -247,22 +251,36 @@ func _on_host_away() -> void:
 	if _link_open(1):
 		_doubt(1, "host_left")
 
+func _on_host_back() -> void:
+	_doubts.erase(1)
+
 func _on_signaling_disconnected(code: int) -> void:
 	# Losing signaling before the data channels exist means the join failed. Afterwards the game
 	# traffic is peer-to-peer and does not need it, so the session goes on.
 	if peer == null:
 		failed.emit("signaling_closed_%d" % code)
-	elif _is_host:
+	elif not _is_host:
+		_on_host_away()   # nobody will tell us now if the host leaves
+	else:
 		push_warning("roomcode: the signaling Worker no longer holds room %s; the game goes on, but the code takes no new players" % room_code)
 
-## Our signaling connection dropped and is back. The host connects whoever arrived, or was still
-## connecting, meanwhile.
-func _on_resumed(peers: Array) -> void:
+## Our signaling connection dropped and is back, and frames were lost meanwhile. The host repeats its
+## kicks, connects whoever arrived or was still connecting, and catches up on who dropped.
+func _on_resumed(peers: Array, away: Array) -> void:
 	if not _is_host:
+		if peers.has(1):
+			_doubts.erase(1)
+		else:
+			_on_host_away()
 		return
+	for id in _kicked:
+		kick(id, _kicked[id])
 	for id in peers:
-		if int(id) != 1:
-			_on_peer_joined(int(id))
+		if id != 1:
+			_on_peer_joined(id)
+	for id in _conns.keys() + away:
+		if not peers.has(id):
+			_on_peer_left(id)
 	if _beating:
 		_send_listing()
 
@@ -354,7 +372,7 @@ func _apply_remote(remote: int, type: String, sdp: String) -> void:
 		_relay_watch[remote] = {"at": _now_s(), "tries": int(_relay_watch.get(remote, {}).get("tries", 0))}
 
 func _on_peer_joined(id: int) -> void:
-	if not _is_host or _rtc == null:
+	if not _is_host or _rtc == null or _kicked.has(id):
 		return
 	# The Room sends each joiner's own ICE list. A table older than the TURN credentials' lifetime
 	# keeps relaying new guests by taking the fresh list; a list without TURN never replaces ours.
@@ -413,6 +431,7 @@ func _on_peer_left(id: int) -> void:
 		_doubt(id, "")
 	else:
 		_drop_connection(id)
+		signaling.send_gone(id)
 
 ## This peer's data channels to `id` are open, whatever the Worker says.
 func _link_open(id: int) -> bool:
@@ -423,19 +442,21 @@ func _doubt(id: int, reason: String) -> void:
 		_doubts[id] = {"at": _now_s(), "reason": reason}
 
 func _settle_doubts(now: float) -> void:
+	var paused := now - _polled_at >= 1.0   # our own frames stopped (a hidden tab): count silence from here
+	_polled_at = now
 	for id in _doubts.keys():
-		var at := float(_doubts[id]["at"])
-		if not _link_open(id):
-			_doubts.erase(id)   # the peer link closed by itself: the session has heard
-		elif now - at >= DOUBT_S:
-			var reason := String(_doubts[id]["reason"])
-			_doubts.erase(id)
-			if now - float(_heard.get(id, -INF)) < HEARD_S:
-				continue
-			if _is_host:
-				_drop_connection(id)
-			else:
-				_fail(reason)
+		var d: Dictionary = _doubts[id]
+		if paused:
+			d["at"] = now
+		var open := _link_open(id)
+		if open and now - maxf(float(d["at"]), float(_heard.get(id, 0.0))) < DOUBT_S:
+			continue
+		_doubts.erase(id)
+		if _is_host:
+			_drop_connection(id)
+			signaling.send_gone(id)
+		elif open:
+			_fail(String(d["reason"]))   # a link that closed by itself has told the session already
 
 func _drop_connection(id: int) -> void:
 	_pending.erase(id)

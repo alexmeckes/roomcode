@@ -320,9 +320,11 @@ The Worker introduces players; the game runs between them. So its connections ma
 blip, say) without touching the game, and only the peer link says who has left:
 
 - **The Worker says a peer is gone** while that peer's data channels are open: the transport only
-  doubts it. `DOUBT_S` (3 s) later it drops the peer if nothing arrived from it in the last `HEARD_S`
-  (2 s); every link carries a ping or a pong each half second. A peer that closes its connection is gone
-  at once, as before.
+  doubts it. Until the Worker has it back, `DOUBT_S` (4 s) without a packet drops it; every link carries
+  a ping or a pong each half second. A peer that closes its connection is gone at once, as before.
+- **A seat follows the game, not the socket.** A guest the Worker lost keeps its seat until the host
+  says `{t:"gone", peer}`, which it does when that guest's peer link is gone too, so a room never takes
+  more players than its cap.
 - **A dropped connection comes back by itself.** The `created` and `joined` frames carry a `resume`
   token, and `NetSignalingClient` reopens `/resume/<CODE>?peer=N&token=T` after half a second, then with
   growing gaps (`RESUME_DELAYS`), for two minutes at the most. A WebSocket ping every 15 s notices a
@@ -330,7 +332,8 @@ blip, say) without touching the game, and only the peer link says who has left:
 - **The room waits for its host.** A host whose connection was lost, rather than closed, has
   `HOST_GRACE_S` (30 s) to resume. Meanwhile guests hear `host_away`, a new join is refused with
   `host_away`, and a public table leaves the Directory. Then the room closes as if the host had left.
-  On `resumed` the host offers a connection to everyone in the room it has no open link to.
+  On `resumed` the host repeats its kicks, offers a connection to everyone in the room it has no open
+  link to, and releases the seats of those who left; guests hear `host_back`.
 
 Only a room created with `resume=1` gets this, so hosts from before it keep the old behaviour. A kicked
 peer's token stops working.

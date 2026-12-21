@@ -59,10 +59,11 @@ func set_value(key: String, value: Variant) -> void:
 		return
 	if not _apply(key, value):
 		return
+	var now := _encode({key: values.get(key)})
 	if session.is_host:
-		session.broadcast_entity_event(self, NetSchema.Packet.STATE_SET, _encode({key: value}))
+		session.broadcast_entity_event(self, NetSchema.Packet.STATE_SET, now)
 	else:
-		session.send_entity_event(self, NetSchema.Packet.STATE_SET, _encode({key: value}), 1)
+		session.send_entity_event(self, NetSchema.Packet.STATE_SET, now, 1)
 
 ## Remove a key everywhere (replicated as a null value; `changed` fires with null).
 func erase(key: String) -> void:
@@ -83,17 +84,24 @@ func _apply(key: String, value: Variant) -> bool:
 	var old: Variant = _last.get(key)
 	if had and _same(old, value):
 		return false
+	if value != null and key in sync_properties and node and key in node:
+		# The property has the last word: its type converts the value, its setter may clamp it.
+		node.set(key, value)
+		value = node.get(key)
+		_sent[key] = _copy(value)
+		if had and _same(old, value):
+			return false
 	if value == null:
 		if not had:
 			return false
 		values.erase(key)
 		_last.erase(key)
+		if key in sync_properties and node:
+			node.set(key, null)
+			_sent[key] = null
 	else:
 		values[key] = value
 		_last[key] = _copy(value)
-	if key in sync_properties and node:
-		node.set(key, value)
-		_sent[key] = _copy(value)
 	changed.emit(key, value, old)
 	return true
 

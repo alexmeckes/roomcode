@@ -101,8 +101,25 @@ async function resuming() {
   ok((await g2.next()).peers.join() === "1,2,3", "a second resume replaces the socket: no peer counted twice");
   await h.next();   // peer_joined 2 again
 
+  // Cut off from the Worker is not out of the game: the seat is the host's to release.
+  g2.ws.close();
+  late.ws.close();
+  await h.next(); await h.next();   // peer_left, twice
+  hop = await lossyHop();
+  h = await connect(`/resume/${code}?peer=1&token=${created.resume}`, hop.base);
+  ok((await h.next()).away.join() === "2,3", "the resumed frame lists guests without a socket");
+  h.send({ t: "gone", peer: 3 });
+  const g3 = await connect(`/resume/${code}?peer=2&token=${joined.resume}`);
+  ok((await g3.next()).away.length === 0, "gone releases one seat, a resume takes the other back");
+  await h.next();   // peer_joined 2
+  hop.cut();
+  ok((await g3.next()).t === "host_away", "host_away again");
+  h = await connect(`/resume/${code}?peer=1&token=${created.resume}`);
+  await h.next();
+  ok((await g3.next()).t === "host_back", "guests hear host_back");
+
   h.send({ t: "kick", peer: 2 });
-  await g2.next();
+  await g3.next();
   ok(await expectError(`/resume/${code}?peer=2&token=${joined.resume}`, "no_such_room"), "a kicked guest cannot resume");
   h.ws.close();
   await sleep(300);
@@ -120,10 +137,32 @@ async function resuming() {
   ok(closed.t === "closed" && closed.reason === "host_left", "...and a dropped host closes the room");
 }
 
+async function seatsStayTaken() {
+  console.log("== a guest without a socket keeps its seat");
+  const h = await connect("/create?resume=1&max=2");
+  const { code } = await h.next();
+  const hop = await lossyHop();
+  const g = await connect(`/join/${code}`, hop.base);
+  const { resume } = await g.next();
+  await h.next();
+  hop.cut();
+  await h.next();   // peer_left
+  ok(await expectError(`/join/${code}`, "room_full"), "nobody takes it meanwhile");
+  const back = await connect(`/resume/${code}?peer=2&token=${resume}`);
+  ok((await back.next()).peers.join() === "1,2", "it has it back");
+  await h.next();   // peer_joined
+  back.ws.close();
+  await h.next();
+  h.send({ t: "gone", peer: 2 });
+  await sleep(200);
+  const n = await connect(`/join/${code}`);
+  ok((await n.next()).t === "joined", "the host says it has gone: free");
+}
+
 async function relayCredentials() {
   console.log("== relay credentials (TURN_APPS)");
   ok(turnCap(undefined, "x") === Infinity && turnCap("", "x") === Infinity, "unset: every room");
-  ok(turnCap("a:5, b:7", "b") === 7 && turnCap("a:5,b:7", "c") === 0, "a listed key has its cap, another key none");
+  ok(turnCap("a:5, b:7", "b") === 7 && turnCap("a:5,b:7", "c") === 0 && turnCap("a", "a") === 0, "a listed key has its cap, another key none");
   const ice = async (app) => {
     const c = await connect(`/create${app ? `?app=${app}` : ""}`);
     const m = await c.next();
@@ -281,7 +320,7 @@ if (dev) {
   const api = http.createServer((_req, res) => res.end(JSON.stringify({ iceServers: [{ urls: ["turn:turn.example:3478"], username: "u", credential: "c" }] })));
   await new Promise((r) => api.listen(0, "127.0.0.1", r));
   dev = await startDev({ CREATE_LIMIT_PER_MIN: "30", TURN_KEY_ID: "test", TURN_KEY_API_TOKEN: "test", TURN_API: `http://127.0.0.1:${api.address().port}`, TURN_APPS: "paying:2", HOST_GRACE_S: "1" });
-  try { await relayCredentials(); await graceRunsOut(); } catch (e) { failures++; console.log("ERROR", e); }
+  try { await relayCredentials(); await graceRunsOut(); await seatsStayTaken(); } catch (e) { failures++; console.log("ERROR", e); }
   await stopDev(dev);
   api.close();
   if (failures) code = 1;

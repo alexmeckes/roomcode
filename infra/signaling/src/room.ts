@@ -5,7 +5,8 @@
 // pending sockets, and addresses are kept only as salted hashes that die with the room.
 // A room whose host asked for it (/create?resume=1) outlives a dropped signaling connection: every
 // peer gets a token with its created/joined frame, /resume takes its seat back with it, and a host
-// that vanished without closing its socket has HOST_GRACE_S to do so before the room closes.
+// that vanished without closing its socket has HOST_GRACE_S to do so before the room closes. A guest
+// without a socket may still be in the game, so it keeps its seat until the host says {t:"gone", peer}.
 import { wsError, quickOn, directory, type Env } from "./index";
 import { addrHash } from "./addr";
 import { turnCap } from "./turn";
@@ -23,6 +24,8 @@ interface Meta {
   secret?: string;        // set when the host can resume: peers' resume tokens derive from it
   hostGoneAt?: number;    // set while a dropped host may still come back
   kicked?: number[];      // peer ids whose token no longer works, at most MAX_KICKED
+  away?: Record<string, string>;   // resumable rooms: guests without a socket whose seat the host has not
+                                   // released with "gone" (they may still be playing): peer -> address hash
   // Open tables. `salt` is set when the room was created listed and stays when two timeout leaves
   // delist it, so its bans, relay and host checks hold while it plays on as a private room.
   listed?: boolean;       // in the Directory
@@ -75,6 +78,11 @@ export class Room {
       .getWebSockets()
       .map((ws) => ws.deserializeAttachment() as Attachment | null)
       .filter((a): a is Attachment => !!a && !a.gone);
+  }
+
+  /** Players in the game as far as this room knows: connected here, or only cut off from here. */
+  private seated(meta: Meta): number {
+    return this.peerIds().length + Object.keys(meta.away ?? {}).length + (meta.hostGoneAt ? 1 : 0);
   }
 
   private peerIds(): number[] {
@@ -210,11 +218,11 @@ export class Room {
       const given = q.get("token") ?? "";
       const token = meta?.secret ? await resumeToken(meta.secret, peer) : "";
       const ih = meta?.salt ? await addrHash(meta.salt, clientIp(req)) : undefined;
-      let ok = !!token && given === token && this.mayResume(meta, peer, ih);
+      let ok = !!token && given === token && this.mayResume(meta, peer);
       if (ok) {
         ice = await this.iceServers(meta!.app);
         meta = await this.meta();   // the room may have closed, or this peer been kicked, during the fetch
-        ok = this.mayResume(meta, peer, ih);
+        ok = this.mayResume(meta, peer);
       }
       if (!ok || !meta) return wsError("no_such_room");
       // After a network change the old socket can still look open from here: this one replaces it.
@@ -224,15 +232,19 @@ export class Room {
         try { ws.close(4006, "resumed"); } catch {}
       }
       const now = Date.now();
-      att = { peer, ...(ih && { ih, at: now }), ...(peer === 1 && { beat: now }) };
+      att = { peer, ...(ih && { ih, at: 0 }), ...(peer === 1 && { beat: now }) };   // at 0: not a new arrival
       pair = this.accept(peer, att);
       if (ih) this.addMember(meta, ih);
+      if (meta.away) delete meta.away[peer];
       if (peer === 1) {
         meta.hostGoneAt = undefined;
         await this.state.storage.deleteAlarm();
       }
       await this.state.storage.put("meta", meta);
-      if (peer === 1) await this.putRow(meta, true);
+      if (peer === 1) {
+        this.broadcast({ t: "host_back" }, 1);
+        await this.putRow(meta, true);
+      }
     } else {
       return new Response("not found", { status: 404 });
     }
@@ -243,7 +255,8 @@ export class Room {
     const [client, server] = pair!;
     const t = url.pathname === "/resume" ? "resumed" : peer === 1 ? "created" : "joined";
     const resume = meta!.secret ? await resumeToken(meta!.secret, peer) : undefined;
-    server.send(JSON.stringify({ t, code, peer, ice: ice!, peers, listed, relay, resume }));
+    const away = t === "resumed" ? Object.keys(meta!.away ?? {}).map(Number) : undefined;
+    server.send(JSON.stringify({ t, code, peer, ice: ice!, peers, listed, relay, resume, away }));
     if (peer !== 1) {
       // The joiner's own list: the host builds that guest's connection from it, so a table older
       // than the TURN credential lifetime still relays new guests.
@@ -285,13 +298,14 @@ export class Room {
       const now = Date.now();
       if (strict && this.sockets().some((a) => a.peer !== 1 && a.ih === ih && now - (a.at ?? 0) < PENDING_MS)) return "pending";
     }
-    if (this.peerIds().length >= (meta.max ?? 8)) return "room_full";
+    if (this.seated(meta) >= (meta.max ?? 8)) return "room_full";
     return null;
   }
 
-  /** A peer with the right token may have its seat back: the room is open and nobody removed it. */
-  private mayResume(meta: Meta | undefined, peer: number, ih: string | undefined): boolean {
-    return !!meta?.open && !meta.kicked?.includes(peer) && !(ih && meta.bans?.includes(ih));
+  /** A peer with the right token may have its seat back: the room is open and nobody removed it. An
+   * address ban is for arrivals; somebody else behind that address (the host, even) keeps their seat. */
+  private mayResume(meta: Meta | undefined, peer: number): boolean {
+    return !!meta?.open && !meta.kicked?.includes(peer);
   }
 
   private addMember(meta: Meta, ih: string): void {
@@ -312,7 +326,7 @@ export class Room {
     if (!meta.listed || !quickOn(this.env, meta.pool ?? "")) return;
     if (beat) this.lastFwd = Date.now();
     const row = {
-      code: meta.code, pool: meta.pool, max: meta.max, peers: this.peerIds().length, open: !!meta.listingOpen,
+      code: meta.code, pool: meta.pool, max: meta.max, peers: this.seated(meta), open: !!meta.listingOpen,
       stage: meta.stage, plat: meta.plat, geo: meta.geo, from: meta.from, created: meta.created,
     };
     try {
@@ -330,7 +344,7 @@ export class Room {
   private async account(closing = false): Promise<void> {
     const meta = await this.meta();
     if (!meta) return;
-    const n = this.peerIds().length;
+    const n = this.seated(meta);
     const now = Date.now();
     if (n >= 2 && !meta.activeSince) meta.activeSince = now;
     if ((n < 2 || closing) && meta.activeSince) { meta.accum += (now - meta.activeSince) / 1000; meta.activeSince = undefined; }
@@ -396,8 +410,8 @@ export class Room {
           // Open tables only: the address hash cannot come back to this table until it closes.
           const meta = await this.meta();
           if (meta?.salt) {
-            for (const s of targets) {
-              const ih = (s.deserializeAttachment() as Attachment | null)?.ih;
+            const hashes = targets.map((s) => (s.deserializeAttachment() as Attachment | null)?.ih);
+            for (const ih of [...hashes, meta.away?.[target]]) {
               if (!ih) continue;
               meta.bans = [...(meta.bans ?? []).filter((h) => h !== ih), ih].slice(-MAX_BANS);
               meta.members = (meta.members ?? []).filter((h) => h !== ih);
@@ -415,6 +429,17 @@ export class Room {
         }
         return;
       }
+      case "gone": {
+        // The host's word that a guest without a socket has left the game too: its seat is free.
+        if (from !== 1) return;
+        const meta = await this.meta();
+        if (!meta?.away || !(Number(d.peer) in meta.away)) return;
+        delete meta.away[Number(d.peer)];
+        await this.state.storage.put("meta", meta);
+        if (meta.listed) this.state.waitUntil(this.putRow(meta, false));
+        await this.account();
+        return;
+      }
       default:
         return;
     }
@@ -424,7 +449,8 @@ export class Room {
   private async revoke(peer: number): Promise<void> {
     const meta = await this.meta();
     if (!meta?.secret) return;
-    meta.kicked = [...(meta.kicked ?? []), peer].slice(-MAX_KICKED);
+    meta.kicked = [...(meta.kicked ?? []).filter((p) => p !== peer), peer].slice(-MAX_KICKED);
+    if (meta.away) delete meta.away[peer];
     await this.state.storage.put("meta", meta);
   }
 
@@ -476,6 +502,10 @@ export class Room {
     } else if (peer === 1) {
       await this.closeRoom(meta);
     } else {
+      if (meta?.open && meta.secret && !meta.kicked?.includes(peer)) {
+        meta.away = { ...meta.away, [peer]: att?.ih ?? "" };
+        await this.state.storage.put("meta", meta);
+      }
       this.broadcast({ t: "peer_left", peer }, peer);
       if (meta?.listed) this.state.waitUntil(this.putRow(meta, false));
       await this.account();

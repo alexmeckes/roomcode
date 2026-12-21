@@ -11,7 +11,10 @@
 //   WS   /status/<CODE>         refuses host_ok, host_away, host_left or no_such_room
 // Then JSON messages: offer/answer/ice relayed by "to" with "from" added; leave; kick (host only); ping;
 // listing (host of a listed room). The host hears {t:"peer_joined", peer, ice} with the joiner's ICE list
-// (again when that guest resumes), guests hear {t:"host_away"} while a dropped host may still resume.
+// (again when that guest resumes), guests hear {t:"host_away"} while a dropped host may still resume and
+// {t:"host_back"} when it has. In a resumable room the host answers a peer_left with {t:"gone", peer}
+// once that guest has left the game itself; until then its seat stays taken. "resumed" lists such
+// guests in `away`.
 // Refusals arrive as a message on an accepted socket, {t:"error", reason}, then a close 4004 with the
 // same reason: the Godot client cannot read an HTTP status from a failed upgrade, but it can read a reason.
 //   reasons: no_such_room, host_left, room_full, rate_limited, banned, no_relay,

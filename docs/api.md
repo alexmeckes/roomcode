@@ -1095,7 +1095,8 @@ The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must m
 - `answer_received(from: int, sdp: String)`
 - `ice_received(from: int, mid: String, index: int, sdp: String)`
 - `host_away()` — The Worker lost the host's connection and holds the room for it to come back.
-- `resumed(peers: Array)` — A dropped connection is back in its seat. `peers`: the ids the Worker has in the room now.
+- `host_back()` — The host's connection is back.
+- `resumed(peers: Array, away: Array)` — A dropped connection is back in its seat. `peers`: the ids connected to the Worker now; `away`: the guests that are not, whose seats wait for the host's word (send_gone).
 - `kicked()`
 - `closed(reason: String)`
 - `disconnected(code: int)` — for good: after a drop, once resuming was refused or given up
@@ -1120,6 +1121,7 @@ The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must m
 - `connect_status(url: String, code: String) -> Error` — Ask whether the host of room `code` is still playing. Ends in the refusal "host_ok", "host_away", "host_left" or "no_such_room".
 - `send_listing(open: bool, stage: String) -> void` — Host only, public tables only: may strangers come in now (false while the game is paused or the tab is hidden), and the table's stage (^[a-z_]{1,12}$). Also the table's liveness beat.
 - `send_leave(why: String = "") -> void` — Tell the Worker this client is leaving. `why` "timeout" says it gave up connecting: two such guests from different addresses delist a public table.
+- `send_gone(peer: int) -> void` — Host only: a guest the Worker lost has left the game too, so its seat is free.
 - `is_open() -> bool`
 - `send(d: Dictionary) -> void`
 - `close() -> void`
@@ -1183,8 +1185,7 @@ Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable
 - `RELAY_RETRY_S` = `2.5` — Relay policy: the host builds a guest's connection again, on a fresh socket, when it has not opened this long (seconds) after the guest's answer and one side still has no relay candidate. Only relay candidates are exchanged, so such a connection can never open. A TURN allocation can fail outright (webrtc-native allocates over UDP only, and a TURN server may never answer a new socket, or answer 437), and a fresh socket gets fresh allocations.
 - `RELAY_RETRIES` = `2` — How many times the host builds one guest's connection again (see RELAY_RETRY_S).
 - `CONNECT_TIMEOUT_S` = `30.0` — A guest gives up ("timeout") when no data channel has opened this long (seconds) after the joined frame; the connect_timeout_s option changes it.
-- `DOUBT_S` = `3.0` — The Worker sees signaling sockets, not the game. When it says a peer is gone while that peer's data channels are open, the peer is only doubted: DOUBT_S later it is dropped if nothing was heard from it in the last HEARD_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
-- `HEARD_S` = `2.0`
+- `DOUBT_S` = `4.0` — The Worker sees signaling sockets, not the game. When it says a peer is gone while that peer's data channels are open, the peer is only doubted: until the Worker has it back, it is dropped once nothing was heard from it for DOUBT_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
 
 **Methods**
 

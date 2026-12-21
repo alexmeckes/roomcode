@@ -16,8 +16,11 @@ signal answer_received(from: int, sdp: String)
 signal ice_received(from: int, mid: String, index: int, sdp: String)
 ## The Worker lost the host's connection and holds the room for it to come back.
 signal host_away()
-## A dropped connection is back in its seat. `peers`: the ids the Worker has in the room now.
-signal resumed(peers: Array)
+## The host's connection is back.
+signal host_back()
+## A dropped connection is back in its seat. `peers`: the ids connected to the Worker now; `away`: the
+## guests that are not, whose seats wait for the host's word (send_gone).
+signal resumed(peers: Array, away: Array)
 signal kicked()
 signal closed(reason: String)
 signal disconnected(code: int)   ## for good: after a drop, once resuming was refused or given up
@@ -96,6 +99,10 @@ func send_leave(why: String = "") -> void:
 		d["why"] = why
 	send(d)
 
+## Host only: a guest the Worker lost has left the game too, so its seat is free.
+func send_gone(peer: int) -> void:
+	send({"t": "gone", "peer": peer})
+
 func is_open() -> bool:
 	return _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
 
@@ -151,7 +158,7 @@ func poll() -> void:
 ## closed, or removed us) or RESUME_GIVE_UP_S ends it with `disconnected`.
 func _try_resume(st: WebSocketPeer.State) -> void:
 	var now := _now_s()
-	var refused := st == WebSocketPeer.STATE_CLOSED and _ws.get_close_code() == 4004
+	var refused := st == WebSocketPeer.STATE_CLOSED and _ws.get_close_code() == 4004 and _ws.get_close_reason() != "rate_limited"
 	if refused or now - _dropped_at >= RESUME_GIVE_UP_S:
 		_done = true
 		_resuming = false
@@ -181,9 +188,11 @@ func _handle(d: Dictionary) -> void:
 			_resuming = false
 			_enter_room(d)
 			last_ice = d.get("ice", [])
-			resumed.emit(d.get("peers", []))
+			resumed.emit(_ids(d.get("peers", [])), _ids(d.get("away", [])))
 		"host_away":
 			host_away.emit()
+		"host_back":
+			host_back.emit()
 		"created":
 			_enter_room(d)
 			created.emit(String(d["code"]), int(d["peer"]), d.get("ice", []), d.get("peers", []))
@@ -273,6 +282,10 @@ static func _new_socket() -> WebSocketPeer:
 	var ws := WebSocketPeer.new()
 	ws.heartbeat_interval = HEARTBEAT_S
 	return ws
+
+## JSON numbers are floats; peer ids are not.
+static func _ids(from: Array) -> Array:
+	return from.map(func(id: Variant) -> int: return int(id))
 
 static func _now_s() -> float:
 	return Time.get_ticks_msec() / 1000.0
