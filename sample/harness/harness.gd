@@ -92,6 +92,11 @@ func _parse() -> void:
 		var q: String = str(JavaScriptBridge.eval("window.location.search", true))
 		for part in q.trim_prefix("?").split("&", false):
 			_put(part.uri_decode())
+		# Browsers only have WebRTC. A bare ?code=ABC123 is an invite link: join that room.
+		if not opts.has("transport"):
+			opts["transport"] = "webrtc"
+		if opts.has("code") and not opts.has("host"):
+			opts["join"] = true
 
 func _put(kv_text: String) -> void:
 	var kv := kv_text.split("=", true, 1)

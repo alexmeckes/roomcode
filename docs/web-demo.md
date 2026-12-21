@@ -22,9 +22,8 @@ and `web_nothreads_debug.zip` from the official template bundle into
 
 The harness reads the query string the way it reads the command line:
 
-- `index.html?host&transport=webrtc` hosts and prints the room code to the browser console
-  (and the HUD)
-- `index.html?join&transport=webrtc&code=ABC123` joins that room
+- `index.html?host` hosts (WebRTC is the default in a browser) and shows the room code in a banner
+- `index.html?code=ABC123` joins that room (the invite link)
 - `&name=Alex`, `&lag=100&loss=0.05` (lag simulator), `&log-hud` (HUD lines to the console every
   second, handy because the canvas text cannot be read by tools), `&bot=observer` all work
 - with no parameters the menu shows
@@ -40,12 +39,16 @@ The harness reads the query string the way it reads the command line:
 
 ## Hosting the demo publicly
 
-`infra/demo/wrangler.jsonc` serves `build/web` as static assets from a Cloudflare Worker
-(free tier). From the repo root, after an export:
+Live at **https://demo.roomcode.dev**. `infra/demo/deploy.sh` exports the sample, uploads the
+engine binary (`index.wasm`, about 40 MB) to the `roomcode-demo` R2 bucket, and deploys the
+`roomcode-demo` Worker, which serves every other file as static assets and streams the engine
+from R2 (static assets are capped at 25 MiB per file).
 
 ```sh
-cd infra/demo && npx wrangler deploy
+infra/demo/deploy.sh                 # export + upload + deploy
+SKIP_EXPORT=1 infra/demo/deploy.sh   # reuse build/web
 ```
 
-Anyone with the link can then host a room from their browser and share the code. Not deployed by
-default: a public link is a decision, not a build step.
+In the browser the sample hides its debug lines (add `?debug` to see them), defaults to WebRTC,
+and shows a room-code banner with a "Copy invite link" button. An invite link is just
+`https://demo.roomcode.dev/?code=ABC123`: it joins that room directly.

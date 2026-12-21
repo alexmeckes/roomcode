@@ -210,7 +210,11 @@ func _show_menu() -> void:
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(320, 0)
 	menu.add_child(box)
-	var title := Label.new(); title.text = "roomcode sample"; box.add_child(title)
+	var web := OS.has_feature("web")
+	var title := Label.new(); title.text = "Roomcode demo" if web else "roomcode sample"; box.add_child(title)
+	if web:
+		var hint := Label.new(); hint.text = "Host a room and share the code, or type a friend's code."
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; hint.modulate = Color(1, 1, 1, 0.7); box.add_child(hint)
 	var transport := OptionButton.new()
 	transport.add_item("ENet (LAN / localhost)"); transport.add_item("WebRTC (room code via signaling)"); transport.add_item("Steam (lobby + invites)")
 	transport.selected = {"enet": 0, "webrtc": 1, "steam": 2}.get(String(opts.get("transport", "enet")), 0)
@@ -218,11 +222,16 @@ func _show_menu() -> void:
 		transport.set_item_disabled(2, true)
 	box.add_child(transport)
 	var sig := LineEdit.new(); sig.placeholder_text = "signaling url (" + NetSchema.signal_url() + ")"; box.add_child(sig)
-	var addr := LineEdit.new(); addr.placeholder_text = "address (127.0.0.1) or room code"; box.add_child(addr)
+	var addr := LineEdit.new(); addr.placeholder_text = "room code" if web else "address (127.0.0.1) or room code"; box.add_child(addr)
 	var lag := LineEdit.new(); lag.placeholder_text = "simulated one-way lag ms (0)"; box.add_child(lag)
 	var loss := LineEdit.new(); loss.placeholder_text = "simulated loss 0..1 (0)"; box.add_child(loss)
-	var hostb := Button.new(); hostb.text = "Host"; box.add_child(hostb)
-	var joinb := Button.new(); joinb.text = "Join"; box.add_child(joinb)
+	var hostb := Button.new(); hostb.text = "Host a room" if web else "Host"; box.add_child(hostb)
+	var joinb := Button.new(); joinb.text = "Join" ; box.add_child(joinb)
+	if web:
+		# A browser can only use WebRTC, and the dev fields mean nothing to a visitor.
+		transport.selected = 1
+		for c in [transport, sig, lag, loss]:
+			c.visible = false
 	var apply := func():
 		opts["lag"] = lag.text if lag.text != "" else "0"
 		opts["loss"] = loss.text if loss.text != "" else "0"
@@ -240,6 +249,7 @@ func _show_menu() -> void:
 		menu.visible = false
 		_join())
 	var invite := Button.new(); invite.text = "Invite friends (Steam overlay)"; box.add_child(invite)
+	invite.visible = not web
 	invite.pressed.connect(func():
 		if Roomcode.transport and Roomcode.transport.supports_invites():
 			Roomcode.transport.invite_overlay())
