@@ -70,7 +70,7 @@
   .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 99px; background: var(--bg-3); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 500; margin-bottom: 22px; }
   .pill b { background: var(--accent); color: var(--accent-ink); font: 700 11px var(--mono); padding: 3px 7px; border-radius: 99px; letter-spacing: .5px; }
   h1 { font-size: clamp(38px, 6vw, 70px); line-height: 1.02; font-weight: 800; text-wrap: balance; }
-  h1 .hl { color: var(--accent); white-space: nowrap; background: linear-gradient(transparent 68%, rgba(255,181,71,.2) 68% 90%, transparent 90%); padding: 0 .04em; }
+  h1 .hl { color: var(--accent); white-space: nowrap; -webkit-box-decoration-break: clone; box-decoration-break: clone; background: linear-gradient(transparent 68%, rgba(255,181,71,.2) 68% 90%, transparent 90%); padding: 0 .04em; }
   .lede { font-size: 20px; color: var(--muted); margin: 26px 0 32px; max-width: 36em; text-wrap: balance; }
   .cta { display: flex; gap: 12px; flex-wrap: wrap; }
   .fine { color: var(--dim); font-size: 14px; margin: 16px 0 0; }
@@ -236,6 +236,7 @@
     .wrap { padding: 0 18px; }
     .nav nav a:not(.btn) { display: none; }
     .hero { padding-top: 40px; }
+    h1 .hl { white-space: normal; }
     section { padding: 68px 0; }
     .features, .plans { grid-template-columns: 1fr; }
     .stats { grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -347,7 +348,7 @@
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Voice, built in</h3><p>Proximity chat that fades with distance, a radio channel, push-to-talk or open mic, noise suppression.</p></div>
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2"/></svg></div><h3>Shared game state</h3><p>Scores, doors, timers and inventories stay in sync. Named events for everything else. Godot's own RPCs still work.</p></div>
       <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2A5 5 0 0 1 22 19"/></svg></div><h3>Lobbies that just work</h3><p>Ready checks, kicking, spectating when you die, and reconnects that hand players back their score.</p></div>
-      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><h3>Tested like it matters</h3><p>Thirteen multiplayer scenarios run real players under lag on every change. You get the same harness for your game.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><h3>Tested like it matters</h3><p>Our scenarios put real players through lag, packet loss and dropped connections. You get the same harness for your game.</p></div>
     </div>
   </div>
 </section>
@@ -541,8 +542,8 @@ Roomcode.<span class="f">on_event</span>(<span class="s">"round_start"</span>, <
       <details open><summary>Which Godot versions?</summary><p>Godot 4.7 or newer. The addon is pure GDScript. Optional extensions for desktop WebRTC, Steam and voice are detected at runtime, and everything else works without them.</p></details>
       <details><summary>Does it work in a browser?</summary><p>Yes. A web export joins the same rooms as desktop builds, so friends can play from a link. Voice and Steam are desktop only.</p></details>
       <details><summary>Is it server-authoritative?</summary><p>Host-authoritative: one player's machine runs the world. While you hold or throw something, your view is the truth, so nothing lags in your own hands.</p></details>
-      <details><summary>What happens if the host quits?</summary><p>Everyone gets a clear reason and returns to the menu, and a reconnecting player gets their score and spot back. Host migration is on the roadmap as a Pro feature.</p></details>
-      <details><summary>Can I run the room-code service myself?</summary><p>Yes. It's the same Cloudflare Worker we run: <code>npx wrangler deploy</code>, then point one project setting at it. No limits, nothing owed.</p></details>
+      <details><summary>What happens if the host quits?</summary><p>The session ends and everyone is told why, so your game can take them back to the menu. When any other player drops out, they can rejoin and get their score back. Host migration is on the roadmap as a Pro feature.</p></details>
+      <details><summary>Can I run the room-code service myself?</summary><p>Yes. It's the same Cloudflare Worker we run. Deploy it to your account with <code>npx wrangler deploy -c wrangler.selfhost.jsonc</code>, then point one project setting at it. No limits, nothing owed.</p></details>
     </div>
   </div>
 </section>
