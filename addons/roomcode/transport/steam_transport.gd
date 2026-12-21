@@ -7,6 +7,7 @@ extends NetTransport
 
 const DEV_APP_ID := 480
 enum LobbyType { PRIVATE = 0, FRIENDS_ONLY = 1, PUBLIC = 2, INVISIBLE = 3 }
+const LOBBY_TYPES := {"private": LobbyType.PRIVATE, "friends": LobbyType.FRIENDS_ONLY, "public": LobbyType.PUBLIC, "invisible": LobbyType.INVISIBLE}
 const CHAT_ROOM_ENTER_SUCCESS := 1
 
 static var _initialized := false
@@ -69,14 +70,15 @@ func invite_overlay() -> void:
 	if _steam and lobby_id != 0:
 		_steam.activateGameOverlayInviteDialog(lobby_id)
 
-## opts: lobby_type (friends only by default), max_peers (8), plus lag-sim keys. room_created(lobby id) fires when Steam answers.
+## opts: lobby_type ("private", "friends" (the default), "public" or "invisible", or a LobbyType), max_peers (8),
+## app_id (480, Valve's sandbox; set your own before you ship), plus lag-sim keys. room_created(lobby id) fires when Steam answers.
 func host(opts: Dictionary = {}) -> Error:
 	if not ensure_init(int(opts.get("app_id", DEV_APP_ID))):
 		return ERR_UNAVAILABLE
 	_opts = opts
 	_is_host = true
 	_steam = Engine.get_singleton("Steam")
-	lobby_type = int(opts.get("lobby_type", LobbyType.FRIENDS_ONLY))
+	lobby_type = lobby_type_of(opts.get("lobby_type", LobbyType.FRIENDS_ONLY))
 	max_members = int(opts.get("max_peers", 8))
 	_connect_steam_signals()
 	_smp = ClassDB.instantiate("SteamMultiplayerPeer")
@@ -97,6 +99,15 @@ func join(opts: Dictionary = {}) -> Error:
 	_connect_steam_signals()
 	_steam.joinLobby(lobby_id)
 	return OK
+
+## A lobby_type option as a LobbyType: one of LOBBY_TYPES by name, or the number itself.
+static func lobby_type_of(v: Variant) -> int:
+	if not (v is String or v is StringName):
+		return int(v)
+	if LOBBY_TYPES.has(String(v)):
+		return LOBBY_TYPES[String(v)]
+	push_error("roomcode: lobby_type \"%s\" is not one of %s (using \"friends\")" % [v, ", ".join(LOBBY_TYPES.keys())])
+	return LobbyType.FRIENDS_ONLY
 
 ## Leave the lobby and close the peer.
 func leave() -> void:

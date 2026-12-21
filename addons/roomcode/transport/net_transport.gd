@@ -54,6 +54,10 @@ func on_connected() -> void:
 func on_peer_disconnected(_id: int) -> void:
 	pass
 
+## The session received a packet from peer `id`.
+func heard_from(_id: int) -> void:
+	pass
+
 ## False when the transport already knows peer `id` is gone although the session has not handled
 ## its disconnect yet: when two peers drop in the same poll, the handlers of the first disconnect
 ## run while the second peer's connection is already closed. The session skips sends to such peers.

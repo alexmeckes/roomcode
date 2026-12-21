@@ -48,6 +48,48 @@ func test_own_close_is_not_news() -> void:
 	_server.stop()
 	done()
 
+## A connection lost without a word (no close from the Worker) is opened again at /resume with the token
+## from the created frame, quietly; the resumed frame says who is there. A refusal ends it, once.
+func test_resume_after_a_drop() -> void:
+	_listen()
+	_ws = null
+	var events: Array = []
+	var client := _client(events)
+	client.resumed.connect(func(peers: Array): events.append("resumed %s" % [peers]))
+	client.connect_create(_url())
+	_pump(client.poll, _open)
+	_ws.send_text(JSON.stringify({"t": "created", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1], "resume": "f00d"}))
+	_pump(client.poll, func() -> bool: return client._token != "")
+	_drop()
+	_pump(client.poll, _open)
+	assert_true(_open() and _ws.get_requested_url().ends_with("/resume/ABCDEF?peer=1&token=f00d"), "back at /resume by itself")
+	assert_eq(events, [], "the drop itself is not news")
+	_ws.send_text(JSON.stringify({"t": "resumed", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1, 2], "resume": "f00d"}))
+	_pump(client.poll, func() -> bool: return not events.is_empty())
+	assert_eq(events, ["resumed [1.0, 2.0]"], "resumed, with the peers there now")
+	_drop()
+	_pump(client.poll, _open)
+	_ws.send_text(JSON.stringify({"t": "error", "reason": "no_such_room"}))
+	_ws.close(4004, "no_such_room")
+	_pump(client.poll, _ended.bind(events))
+	assert_eq(events, ["resumed [1.0, 2.0]", "disconnected 4004"], "refused: over, and not a refused join")
+	# Without a token (an older Worker) a drop is final, as is one after close().
+	for token in ["", "f00d"]:
+		_ws = null
+		events = []
+		client = _client(events)
+		client.connect_create(_url())
+		_pump(client.poll, _open)
+		_ws.send_text(JSON.stringify({"t": "created", "code": "ABCDEF", "peer": 1, "ice": [], "peers": [1], "resume": token}))
+		_pump(client.poll, func() -> bool: return client._code != "")
+		if token != "":
+			client.close()
+		_drop()
+		_pump(client.poll, _ended.bind(events))
+		assert_eq(events.size(), 1, "no attempt to come back (token \"%s\")" % token)
+	_server.stop()
+	done()
+
 ## A transport that hosted, offered to a guest and left is freed with its signaling client and
 ## its connection.
 func test_transport_is_freed_after_use() -> void:
@@ -63,10 +105,10 @@ func test_transport_is_freed_after_use() -> void:
 func test_urls() -> void:
 	var sfx := "-r%d" % NetSchema.PROTOCOL_VERSION
 	var base := "wss://signal.example/"
-	assert_eq(NetSignalingClient.create_url(base, "", 8), "wss://signal.example/create?max=8", "private room, no app key")
+	assert_eq(NetSignalingClient.create_url(base, "", 8), "wss://signal.example/create?resume=1&max=8", "private room, no app key")
 	assert_eq(NetSignalingClient.create_url(base, "k y", 4, "demo-w2", "abc123"),
-		"wss://signal.example/create?max=4&app=k%20y&pool=demo-w2" + sfx + "&plat=desk&from=ABC123", "public table")
-	assert_eq(NetSignalingClient.create_url(base, "", 8, "", "abc123"), "wss://signal.example/create?max=8", "from needs a pool")
+		"wss://signal.example/create?resume=1&max=4&app=k%20y&pool=demo-w2" + sfx + "&plat=desk&from=ABC123", "public table")
+	assert_eq(NetSignalingClient.create_url(base, "", 8, "", "abc123"), "wss://signal.example/create?resume=1&max=8", "from needs a pool")
 	assert_eq(NetSignalingClient.quick_url(base, "key", ["demo-w2", "demo-w1"], ["kz8pgz", "AAAAAA"], "old123"),
 		"wss://signal.example/quick?app=key&pool=demo-w2" + sfx + "&pool=demo-w1" + sfx + "&avoid=KZ8PGZ,AAAAAA&follow=OLD123", "quick")
 	assert_eq(NetSignalingClient.quick_url(base, "", ["t"]), "wss://signal.example/quick?app=anonymous&pool=t" + sfx, "quick, defaults")
@@ -74,6 +116,7 @@ func test_urls() -> void:
 		"wss://signal.example/quick?app=key&pool=t" + sfx + "&peek=1&merge=OWN123", "peek with the caller's own code")
 	assert_eq(NetSignalingClient.quick_url(base, "key", ["t"], [], "", "", true),
 		"wss://signal.example/quick?app=key&pool=t" + sfx + "&peek=1&merge=", "peek from an unlisted table")
+	assert_eq(NetSignalingClient.resume_url(base, "ABC123", 2, "f00d"), "wss://signal.example/resume/ABC123?peer=2&token=f00d", "resume")
 	assert_eq(NetSignalingClient.status_url(base, " abc123 "), "wss://signal.example/status/ABC123", "status")
 	# Refused here, with the fix in the message: bad characters, a name too long once the suffix is added,
 	# no pool at all.
@@ -260,6 +303,10 @@ func _url() -> String:
 
 func _open() -> bool:
 	return _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+## The server's connection is gone, with no close frame.
+func _drop() -> void:
+	_ws = null
 
 func _ended(events: Array) -> bool:
 	return events.any(func(e: String) -> bool: return e.begins_with("disconnected"))

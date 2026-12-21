@@ -34,7 +34,7 @@ func test_join_with_a_pool_needs_no_code() -> void:
 	var d := NetOptions.new().to_dict()
 	for key in ["public", "from", "quick", "avoid", "follow", "connect_timeout_s"]:
 		assert_true(d.has(key), "to_dict has " + key)
-	assert_eq(d["connect_timeout_s"], 0.0, "no connect timeout by default, so code joins behave as before")
+	assert_eq(d["connect_timeout_s"], NetWebRTCTransport.CONNECT_TIMEOUT_S, "NetOptions and the transport share a default")
 	_server.stop()
 	done()
 
@@ -72,8 +72,21 @@ func test_connect_timeout() -> void:
 	t.poll()
 	assert_eq(failed, ["timeout"], "connected in time: no timeout")
 	t.leave()
+	# By default a guest whose host never answers gives up too.
+	t = _joining({"code": "ABCDEF"})
+	t.failed.connect(func(reason: String): failed.append(reason))
+	_ws.send_text(JSON.stringify(_joined_frame()))
+	_pump(t.poll, func() -> bool: return t.peer != null)
+	_clk = NetWebRTCTransport.CONNECT_TIMEOUT_S - 0.1
+	t.poll()
+	assert_eq(failed, ["timeout"], "not before CONNECT_TIMEOUT_S")
+	_clk = NetWebRTCTransport.CONNECT_TIMEOUT_S
+	t.poll()
+	assert_eq(failed, ["timeout", "timeout"], "the default timeout")
+	failed.pop_back()
+	t.leave()
 	# Off.
-	t = _joining({"quick": ["demo"]})
+	t = _joining({"quick": ["demo"], "connect_timeout_s": 0.0})
 	t.failed.connect(func(reason: String): failed.append(reason))
 	_ws.send_text(JSON.stringify(_joined_frame()))
 	_pump(t.poll, func() -> bool: return t.peer != null)

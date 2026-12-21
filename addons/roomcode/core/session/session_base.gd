@@ -237,10 +237,14 @@ func kick(id: int, reason: String = "kicked", ban: bool = false) -> void:
 		return
 	if id == local_id or not peers.has(id):
 		return
-	_w.clear(); _w.put_u8(NetSchema.Packet.KICKED); _w.put_string(reason)
-	send(_w.bytes(), id, NetSchema.CH_EVENT, true)
+	_dismiss(id, reason)
 	if transport:
 		transport.kick(id, ban)
+
+## Host: KICKED with the reason, then the disconnect once it has had time to arrive.
+func _dismiss(id: int, reason: String) -> void:
+	_w.clear(); _w.put_u8(NetSchema.Packet.KICKED); _w.put_string(reason)
+	send(_w.bytes(), id, NetSchema.CH_EVENT, true)
 	get_tree().create_timer(0.5).timeout.connect(func():
 		if active and _mp.multiplayer_peer and peers.has(id):
 			_mp.multiplayer_peer.disconnect_peer(id))
@@ -366,6 +370,8 @@ func register_handler(type: int, cb: Callable) -> void:
 func _on_peer_packet(from: int, packet: PackedByteArray) -> void:
 	_acc["in_b"] += packet.size()
 	_acc["in_p"] += 1
+	if transport:
+		transport.heard_from(from)
 	if packet.size() < 1:
 		return
 	var r := NetPacketReader.new(packet)
@@ -406,8 +412,8 @@ func _on_hello(from: int, r: NetPacketReader) -> void:
 	var version := r.get_u16()
 	var pname := clean_name(r.get_string())
 	if version != NetSchema.PROTOCOL_VERSION:
-		push_warning("roomcode: peer %d protocol %d != %d, disconnecting" % [from, version, NetSchema.PROTOCOL_VERSION])
-		_mp.multiplayer_peer.disconnect_peer(from)
+		push_warning("roomcode: peer %d runs protocol %d and this build %d; both need the same version of the game. Disconnecting it (\"version_mismatch\")" % [from, version, NetSchema.PROTOCOL_VERSION])
+		_dismiss(from, "version_mismatch")
 		return
 	var token := r.get_bytes() if r.remaining() >= 2 else PackedByteArray()
 	peers[from]["name"] = pname

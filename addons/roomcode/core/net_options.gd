@@ -23,10 +23,11 @@ extends Resource
 @export var quick: Array[String] = []  ## join: seat me at the best listed table in these pools, first one preferred (no code needed). Fails with "no_public_room" when none fits
 @export var avoid: Array[String] = []  ## join with `quick`: room codes not to try (up to 8)
 @export var follow := ""               ## join with `quick`: try the table hosted with `from` = this code first
-@export var connect_timeout_s := 0.0   ## join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
+@export var connect_timeout_s := 30.0   ## join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
 
 @export_group("Steam")
 @export_enum("private", "friends", "public", "invisible") var lobby_type := "friends"
+@export var app_id := 480              ## your Steam App ID; 480 is Valve's development sandbox
 
 @export_group("Lag simulator")
 @export var lag_sim := true            ## wrap the peer so the settings below apply (zero = pass-through)
@@ -38,7 +39,7 @@ extends Resource
 func to_dict() -> Dictionary:
 	var d := {
 		"port": port, "address": address, "max_peers": max_peers,
-		"code": code, "ice_policy": ice_policy, "lobby_type": lobby_type,
+		"code": code, "ice_policy": ice_policy, "lobby_type": lobby_type, "app_id": app_id,
 		"public": public, "from": from, "quick": quick, "avoid": avoid, "follow": follow, "connect_timeout_s": connect_timeout_s,
 		"lag_sim": lag_sim, "latency_ms": latency_ms, "jitter_ms": jitter_ms, "loss": loss, "duplicate": duplicate,
 	}

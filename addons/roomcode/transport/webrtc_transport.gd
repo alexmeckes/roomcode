@@ -4,7 +4,6 @@ extends NetTransport
 ## Signaling and ICE servers come from the roomcode Worker (infra/signaling). Desktop builds need the
 ## official webrtc-native GDExtension; web builds use the browser's WebRTC.
 
-const DEFAULT_SIGNAL_URL := "ws://127.0.0.1:8787"
 ## Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable, voice unreliable.
 const CHANNELS_CONFIG: Array = [
 	MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
@@ -29,8 +28,16 @@ const PROBE_TIMEOUT_S := 3.0
 const RELAY_RETRY_S := 2.5
 ## How many times the host builds one guest's connection again (see RELAY_RETRY_S).
 const RELAY_RETRIES := 2
+## A guest gives up ("timeout") when no data channel has opened this long (seconds) after the joined
+## frame; the connect_timeout_s option changes it.
+const CONNECT_TIMEOUT_S := 30.0
+## The Worker sees signaling sockets, not the game. When it says a peer is gone while that peer's data
+## channels are open, the peer is only doubted: DOUBT_S later it is dropped if nothing was heard from it
+## in the last HEARD_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
+const DOUBT_S := 3.0
+const HEARD_S := 2.0
 
-var signal_url := DEFAULT_SIGNAL_URL
+var signal_url := NetSchema.signal_url()
 var room_code := ""
 var local_peer_id := 0
 var signaling := NetSignalingClient.new()
@@ -55,6 +62,8 @@ var _pending := {}             # host of a listed room: peer id -> when its peer
 var _relay_watch := {}         # host, relay policy: peer id -> {"at": its answer (-1 until the rebuilt one's), "tries": rebuilds}
 var _probes := {}              # probe id -> {"client": NetSignalingClient, "kind": "host" or "peek", "deadline": float}
 var _next_probe := 1
+var _doubts := {}              # remote peer id -> {"at": when the Worker said it was gone, "reason": String}
+var _heard := {}               # remote peer id -> when its latest packet arrived
 ## "all" lets ICE pick the best path. "relay" exchanges only TURN candidates so every packet goes
 ## through the relay: a test of the TURN path, or a "hide my IP" option for players who want it.
 var ice_policy := "all"
@@ -146,14 +155,14 @@ func host(opts: Dictionary = {}) -> Error:
 
 ## opts: code (6 characters), or quick (pool names: seat me at the best listed table, first pool
 ## preferred; fails with "no_public_room" when none fits) with avoid (codes to skip), follow (the code of
-## the table the host moved from) and connect_timeout_s (fail with "timeout" when no data channel opens
-## that long after the joined frame; 0 = never), plus signal_url, ice_policy and the lag-sim keys.
+## the table the host moved from), either with connect_timeout_s (fail with "timeout" when no data channel
+## opens that long after the joined frame; default CONNECT_TIMEOUT_S, 0 = never), plus signal_url, ice_policy and the lag-sim keys.
 func join(opts: Dictionary = {}) -> Error:
 	_opts = opts
 	_is_host = false
 	signal_url = String(opts.get("signal_url", NetSchema.signal_url()))
 	ice_policy = String(opts.get("ice_policy", "all"))
-	_connect_timeout_s = float(opts.get("connect_timeout_s", 0.0))
+	_connect_timeout_s = float(opts.get("connect_timeout_s", CONNECT_TIMEOUT_S))
 	var pools: Array = opts.get("quick", [])
 	if not pools.is_empty():
 		_connect_signals()
@@ -178,7 +187,12 @@ func poll() -> void:
 		_joined_at_s = -1.0
 		signaling.send_leave("timeout")
 		_fail("timeout")
+	_settle_doubts(now)
 	_poll_probes(now)
+
+## The session heard from a peer; see DOUBT_S.
+func heard_from(id: int) -> void:
+	_heard[id] = _now_s()
 
 ## Close signaling and every peer connection.
 func leave() -> void:
@@ -188,6 +202,8 @@ func leave() -> void:
 	_probes.clear()
 	_pending.clear()
 	_relay_watch.clear()
+	_doubts.clear()
+	_heard.clear()
 	_beating = false
 	_joined_at_s = -1.0
 	for c in _conns.values():
@@ -209,6 +225,8 @@ func _connect_signals() -> void:
 	signaling.ice_received.connect(_on_ice)
 	signaling.kicked.connect(_fail.bind("kicked"))
 	signaling.closed.connect(_on_signaling_closed)
+	signaling.host_away.connect(_on_host_away)
+	signaling.resumed.connect(_on_resumed)
 	signaling.disconnected.connect(_on_signaling_disconnected)
 
 func _fail(reason: String) -> void:
@@ -216,14 +234,37 @@ func _fail(reason: String) -> void:
 	if peer:
 		peer.close()
 
+## Guest: the Worker refused the join, or says the host is gone.
 func _on_signaling_closed(reason: String) -> void:
-	_fail(reason if reason != "" else "room_closed")
+	if _link_open(1):
+		_doubt(1, reason)
+	else:
+		_fail(reason if reason != "" else "room_closed")
+
+## Guest: the host's signaling connection dropped. While we are still connecting it may yet come back
+## (the connect timeout bounds that).
+func _on_host_away() -> void:
+	if _link_open(1):
+		_doubt(1, "host_left")
 
 func _on_signaling_disconnected(code: int) -> void:
 	# Losing signaling before the data channels exist means the join failed. Afterwards the game
-	# traffic is peer-to-peer and does not need it, so we stay quiet.
+	# traffic is peer-to-peer and does not need it, so the session goes on.
 	if peer == null:
 		failed.emit("signaling_closed_%d" % code)
+	elif _is_host:
+		push_warning("roomcode: the signaling Worker no longer holds room %s; the game goes on, but the code takes no new players" % room_code)
+
+## Our signaling connection dropped and is back. The host connects whoever arrived, or was still
+## connecting, meanwhile.
+func _on_resumed(peers: Array) -> void:
+	if not _is_host:
+		return
+	for id in peers:
+		if int(id) != 1:
+			_on_peer_joined(int(id))
+	if _beating:
+		_send_listing()
 
 func _on_created(code: String, id: int, ice: Array, _peers: Array) -> void:
 	room_code = code
@@ -319,6 +360,11 @@ func _on_peer_joined(id: int) -> void:
 	# keeps relaying new guests by taking the fresh list; a list without TURN never replaces ours.
 	if _has_turn(signaling.last_ice):
 		_ice_servers = signaling.last_ice
+	if _link_open(id):
+		_doubts.erase(id)   # only its signaling connection had dropped, and it is back
+		return
+	if _conns.has(id):
+		_drop_connection(id)   # its offer may have been lost with our signaling connection
 	if _beating:
 		_pending[id] = _now_s()
 	var c := _new_connection(id)
@@ -361,9 +407,41 @@ func _on_ice(from: int, mid: String, index: int, sdp: String) -> void:
 		_pending_ice[from].append([mid, index, sdp])
 
 func _on_peer_left(id: int) -> void:
+	if not _is_host:
+		return
+	if _link_open(id):
+		_doubt(id, "")
+	else:
+		_drop_connection(id)
+
+## This peer's data channels to `id` are open, whatever the Worker says.
+func _link_open(id: int) -> bool:
+	return _rtc != null and _rtc.has_peer(id) and bool(_rtc.get_peer(id)["connected"])
+
+func _doubt(id: int, reason: String) -> void:
+	if not _doubts.has(id):
+		_doubts[id] = {"at": _now_s(), "reason": reason}
+
+func _settle_doubts(now: float) -> void:
+	for id in _doubts.keys():
+		var at := float(_doubts[id]["at"])
+		if not _link_open(id):
+			_doubts.erase(id)   # the peer link closed by itself: the session has heard
+		elif now - at >= DOUBT_S:
+			var reason := String(_doubts[id]["reason"])
+			_doubts.erase(id)
+			if now - float(_heard.get(id, -INF)) < HEARD_S:
+				continue
+			if _is_host:
+				_drop_connection(id)
+			else:
+				_fail(reason)
+
+func _drop_connection(id: int) -> void:
 	_pending.erase(id)
 	_relay_watch.erase(id)
-	if _is_host and _rtc and _rtc.has_peer(id):
+	_heard.erase(id)
+	if _rtc and _rtc.has_peer(id):
 		_rtc.remove_peer(id)
 	_conns.erase(id)
 	_remote_set.erase(id)

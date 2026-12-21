@@ -105,7 +105,7 @@ func _options() -> Dictionary:
 		"quick": _names("quick"),
 		"avoid": _names("avoid"),
 		"follow": String(opts.get("follow", "")),
-		"connect_timeout_s": QUICK_CONNECT_TIMEOUT_S if opts.has("quick") else 0.0,
+		"connect_timeout_s": QUICK_CONNECT_TIMEOUT_S if opts.has("quick") else NetWebRTCTransport.CONNECT_TIMEOUT_S,
 	}
 
 func _host() -> void:
