@@ -1,0 +1,21 @@
+{
+  // Your own copy of the signaling Worker: npx wrangler deploy -c wrangler.selfhost.jsonc
+  // (wrangler.jsonc is the hosted one, with its domain and its list of apps.) Every var that file
+  // documents works here too; what is not set uses the default in src/. TURN for hard networks:
+  // WORKER=my-roomcode-signaling SIGNAL_BASE=wss://<the url the deploy printed> ./setup_turn.sh
+  "name": "my-roomcode-signaling",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LIMITER", "class_name": "Limiter" },
+      { "name": "USAGE", "class_name": "Usage" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Limiter", "Usage", "Directory"] }],
+  "vars": { "QUICK": "on" },
+  "observability": { "enabled": true }
+}

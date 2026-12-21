@@ -5,9 +5,13 @@
 //   WS   /quick?pool=P1[&pool=P2&pool=P3]&avoid=C1,C2&follow=C   seats a guest at the best listed table
 //                               (an ordinary "joined"), or refuses no_public_room / quick_off
 //   WS   /quick?...&peek=1&merge=<CODE>   takes no seat; refuses seat_found or no_public_room
+//   WS   /resume/<CODE>?peer=N&token=T   takes a seat back after a dropped connection; replies {t:"resumed", ...}
+//                               with the fields of "created". T is the `resume` field of the peer's
+//                               created/joined frame, present when the host created with /create?resume=1
 //   WS   /status/<CODE>         refuses host_ok, host_away, host_left or no_such_room
 // Then JSON messages: offer/answer/ice relayed by "to" with "from" added; leave; kick (host only); ping;
-// listing (host of a listed room). The host hears {t:"peer_joined", peer, ice} with the joiner's ICE list.
+// listing (host of a listed room). The host hears {t:"peer_joined", peer, ice} with the joiner's ICE list
+// (again when that guest resumes), guests hear {t:"host_away"} while a dropped host may still resume.
 // Refusals arrive as a message on an accepted socket, {t:"error", reason}, then a close 4004 with the
 // same reason: the Godot client cannot read an HTTP status from a failed upgrade, but it can read a reason.
 //   reasons: no_such_room, host_left, room_full, rate_limited, banned, no_relay,
@@ -17,7 +21,7 @@
 // the old room vouches for the caller). Per-address limits a minute: 30 creates, 6 listed creates,
 // 120 joins (and /status), 60 /quick; an IPv6 address counts by its /64.
 // /create?app=<key> attributes the room to an app key for metering and its Quick Play directory;
-// GET /usage?app=<key> reads that key's session-hours for the last three months (the key is the only
+// TURN_APPS limits relay credentials to registered keys. GET /usage?app=<key> reads that key's session-hours for the last three months (the key is the only
 // credential for now).
 import { addrKey } from "./addr";
 
@@ -42,6 +46,9 @@ export interface Env {
   QUICK_LIMIT_PER_MIN?: string;
   PUBLIC_CREATE_LIMIT_PER_MIN?: string;
   TURN_TTL_S?: string;
+  TURN_APPS?: string;                   // "key:perDay,...": the app keys that get TURN; empty = every room
+  HOST_GRACE_S?: string;                // how long a dropped host may take to resume its room
+  TURN_API?: string;                    // tests: where to ask for TURN credentials instead of Cloudflare
 }
 
 /** Accept the socket, say why, close. */
@@ -132,10 +139,10 @@ export default {
       let max = Math.min(64, Math.max(2, Number(q.get("max") ?? 8) || 8));
       if (listed) max = Math.min(max, LISTED_MAX);
       const app = encodeURIComponent((q.get("app") ?? "anonymous").slice(0, 64));
-      let extra = "";
+      let extra = q.get("resume") === "1" ? "&resume=1" : "";
       if (listed) {
         const plat = q.get("plat") === "web" ? "web" : "desk";
-        extra = `&pool=${pool}&plat=${plat}&geo=${continent(req)}`;
+        extra += `&pool=${pool}&plat=${plat}&geo=${continent(req)}`;
         // `from` regroups the old table's followers here, so only a member of that table may claim it.
         const from = normalizeCode(q.get("from") ?? "");
         if (from) {
@@ -197,6 +204,17 @@ export default {
       if (await limited(env, req, "join", Number(env.JOIN_LIMIT_PER_MIN ?? 120))) return wsError("rate_limited");
       const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
       return stub.fetch(new Request(`https://room/join?code=${code}`, req));
+    }
+
+    const r = url.pathname.match(/^\/resume\/([A-Za-z0-9]+)$/);
+    if (r) {
+      if (upgrade !== "websocket") return new Response("expected websocket", { status: 426 });
+      const code = normalizeCode(r[1]);
+      if (!code) return new Response("bad room code", { status: 400 });
+      if (await limited(env, req, "join", Number(env.JOIN_LIMIT_PER_MIN ?? 120))) return wsError("rate_limited");
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      const token = encodeURIComponent(q.get("token") ?? "");
+      return stub.fetch(new Request(`https://room/resume?code=${code}&peer=${Number(q.get("peer"))}&token=${token}`, req));
     }
 
     const s = url.pathname.match(/^\/status\/([A-Za-z0-9]+)$/);

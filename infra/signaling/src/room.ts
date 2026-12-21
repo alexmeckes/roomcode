@@ -3,8 +3,12 @@
 // A room created with a pool is an open table (Quick Play): the Directory lists it while its host
 // beats, joins are checked against bans, relay and (for /quick's strict joins) the host's beat and
 // pending sockets, and addresses are kept only as salted hashes that die with the room.
+// A room whose host asked for it (/create?resume=1) outlives a dropped signaling connection: every
+// peer gets a token with its created/joined frame, /resume takes its seat back with it, and a host
+// that vanished without closing its socket has HOST_GRACE_S to do so before the room closes.
 import { wsError, quickOn, directory, type Env } from "./index";
 import { addrHash } from "./addr";
+import { turnCap } from "./turn";
 import { monthKey } from "./usage";
 
 interface Meta {
@@ -16,6 +20,9 @@ interface Meta {
   app: string;            // app key for metering ("anonymous" when none)
   activeSince?: number;   // set while two or more peers are connected
   accum: number;          // seconds with two or more peers, not yet reported
+  secret?: string;        // set when the host can resume: peers' resume tokens derive from it
+  hostGoneAt?: number;    // set while a dropped host may still come back
+  kicked?: number[];      // peer ids whose token no longer works, at most MAX_KICKED
   // Open tables. `salt` is set when the room was created listed and stays when two timeout leaves
   // delist it, so its bans, relay and host checks hold while it plays on as a private room.
   listed?: boolean;       // in the Directory
@@ -50,6 +57,7 @@ const FORWARD_MS = 1000;               // at most one Directory beat a second
 const MAX_BANS = 32;
 const TURN_FETCH_TIMEOUT_MS = 3000;   // the TURN credential request; past it, STUN only
 const MAX_MEMBERS = 16;
+const MAX_KICKED = 64;
 const STAGE_RE = /^[a-z_]{1,12}$/;
 
 export class Room {
@@ -91,13 +99,14 @@ export class Room {
 
   // A stalled credential request falls back to STUN: a listed room is then created relay:false, and a join
   // at a relay table is refused no_relay, instead of every create and join waiting on the API.
-  private async iceServers(): Promise<unknown[]> {
+  private async iceServers(app: string): Promise<unknown[]> {
     const stun = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
     const id = this.env.TURN_KEY_ID;
     const token = this.env.TURN_KEY_API_TOKEN;
     if (!id || !token) return stun;
     try {
-      const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${id}/credentials/generate-ice-servers`, {
+      if (!(await this.mayRelay(app))) return stun;
+      const res = await fetch(`${this.env.TURN_API ?? "https://rtc.live.cloudflare.com"}/v1/turn/keys/${id}/credentials/generate-ice-servers`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: Number(this.env.TURN_TTL_S ?? 14400) }),
@@ -109,6 +118,17 @@ export class Room {
     } catch {
       return stun;
     }
+  }
+
+  /** Relayed traffic is billed to this deployment, so TURN_APPS says whose rooms get credentials. */
+  private async mayRelay(app: string): Promise<boolean> {
+    const cap = turnCap(this.env.TURN_APPS, app);
+    if (cap === Infinity) return true;
+    if (cap <= 0) return false;
+    const usage = this.env.USAGE.get(this.env.USAGE.idFromName(app));
+    if ((await usage.fetch(`https://usage/turn?cap=${cap}`, { method: "POST" })).ok) return true;
+    console.warn(`TURN credentials for app "${app}" passed ${cap} today; STUN only until midnight UTC (TURN_APPS)`);
+    return false;
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -129,12 +149,13 @@ export class Room {
     }
     if (url.pathname === "/status") {
       if (!meta) return new Response("no_such_room");
-      if (!meta.open || !this.host()) return new Response("host_left");
+      if (!meta.open) return new Response("host_left");
+      if (!this.host()) return new Response(meta.hostGoneAt ? "host_away" : "host_left");
       return new Response(meta.salt && this.hostAway(meta) ? "host_away" : "host_ok");
     }
 
     if (url.pathname === "/create") {
-      if (meta?.open && this.state.getWebSockets("host").length > 0) {
+      if (meta?.open && (meta.hostGoneAt || this.state.getWebSockets("host").length > 0)) {
         return new Response("room code in use", { status: 409 });
       }
       // Fresh room (or reuse of a dead one): close any stragglers.
@@ -143,6 +164,7 @@ export class Room {
       const app = decodeURIComponent(q.get("app") ?? "anonymous");
       const now = Date.now();
       meta = { code, next: 2, open: true, created: now, max, app, accum: 0 };
+      if (q.get("resume") === "1") meta.secret = randomHex(16);
       att = { peer: 1 };
       const pool = q.get("pool");
       if (pool) {
@@ -160,7 +182,7 @@ export class Room {
       await this.state.storage.deleteAlarm();
       peer = 1;
       pair = this.accept(peer, att);
-      ice = await this.iceServers();
+      ice = await this.iceServers(app);
       if (pool) {
         meta = (await this.meta())!;
         meta.relay = this.env.PUBLIC_RELAY !== "0" && hasTurn(ice);
@@ -173,7 +195,7 @@ export class Room {
       let why = this.refusal(meta, ih, strict);
       if (!why) {
         // An open table relays, so the joiner's ICE list decides whether it may come in.
-        ice = await this.iceServers();
+        ice = await this.iceServers(meta!.app);
         meta = await this.meta();   // another join may have landed during the fetch
         why = this.refusal(meta, ih, strict, ice);
       }
@@ -183,6 +205,34 @@ export class Room {
       pair = this.accept(peer, att);
       if (ih) this.addMember(meta!, ih);
       await this.state.storage.put("meta", meta);
+    } else if (url.pathname === "/resume") {
+      peer = Number(q.get("peer"));
+      const given = q.get("token") ?? "";
+      const token = meta?.secret ? await resumeToken(meta.secret, peer) : "";
+      const ih = meta?.salt ? await addrHash(meta.salt, clientIp(req)) : undefined;
+      let ok = !!token && given === token && this.mayResume(meta, peer, ih);
+      if (ok) {
+        ice = await this.iceServers(meta!.app);
+        meta = await this.meta();   // the room may have closed, or this peer been kicked, during the fetch
+        ok = this.mayResume(meta, peer, ih);
+      }
+      if (!ok || !meta) return wsError("no_such_room");
+      // After a network change the old socket can still look open from here: this one replaces it.
+      for (const ws of this.state.getWebSockets(`peer:${peer}`)) {
+        const a = ws.deserializeAttachment() as Attachment | null;
+        if (a) ws.serializeAttachment({ ...a, gone: true } as Attachment);
+        try { ws.close(4006, "resumed"); } catch {}
+      }
+      const now = Date.now();
+      att = { peer, ...(ih && { ih, at: now }), ...(peer === 1 && { beat: now }) };
+      pair = this.accept(peer, att);
+      if (ih) this.addMember(meta, ih);
+      if (peer === 1) {
+        meta.hostGoneAt = undefined;
+        await this.state.storage.deleteAlarm();
+      }
+      await this.state.storage.put("meta", meta);
+      if (peer === 1) await this.putRow(meta, true);
     } else {
       return new Response("not found", { status: 404 });
     }
@@ -191,7 +241,9 @@ export class Room {
     const listed = !!meta!.listed;
     const relay = !!meta!.relay;
     const [client, server] = pair!;
-    server.send(JSON.stringify({ t: peer === 1 ? "created" : "joined", code, peer, ice: ice!, peers, listed, relay }));
+    const t = url.pathname === "/resume" ? "resumed" : peer === 1 ? "created" : "joined";
+    const resume = meta!.secret ? await resumeToken(meta!.secret, peer) : undefined;
+    server.send(JSON.stringify({ t, code, peer, ice: ice!, peers, listed, relay, resume }));
     if (peer !== 1) {
       // The joiner's own list: the host builds that guest's connection from it, so a table older
       // than the TURN credential lifetime still relays new guests.
@@ -224,7 +276,7 @@ export class Room {
   /** Why this join is refused, in order, or null. Without `ice` (before the fetch) the relay check waits. */
   private refusal(meta: Meta | undefined, ih: string | undefined, strict: boolean, ice?: unknown[]): string | null {
     if (!meta || !meta.open) return "no_such_room";
-    if (!this.host()) return "host_left";
+    if (!this.host()) return meta.hostGoneAt ? "host_away" : "host_left";
     if (strict && !meta.listed) return "no_such_room";   // not an open table (any more)
     if (meta.salt) {
       if (ih && meta.bans?.includes(ih)) return "banned";
@@ -235,6 +287,11 @@ export class Room {
     }
     if (this.peerIds().length >= (meta.max ?? 8)) return "room_full";
     return null;
+  }
+
+  /** A peer with the right token may have its seat back: the room is open and nobody removed it. */
+  private mayResume(meta: Meta | undefined, peer: number, ih: string | undefined): boolean {
+    return !!meta?.open && !meta.kicked?.includes(peer) && !(ih && meta.bans?.includes(ih));
   }
 
   private addMember(meta: Meta, ih: string): void {
@@ -292,6 +349,7 @@ export class Room {
     if (!att || from === undefined) return;
     if (this.flooding(from)) {
       try { ws.send(JSON.stringify({ t: "kicked", reason: "flood" })); } catch {}
+      await this.revoke(from);
       await this.onGone(ws);
       try { ws.close(4005, "flood"); } catch {}
       return;
@@ -347,6 +405,7 @@ export class Room {
             await this.state.storage.put("meta", meta);
           }
         }
+        await this.revoke(target);
         for (const s of targets) {
           // Clients close themselves on "kicked"; a server-initiated close alone does not complete the
           // handshake reliably in the local runtime, so the message is the contract.
@@ -359,6 +418,14 @@ export class Room {
       default:
         return;
     }
+  }
+
+  /** This peer was removed: its resume token stops working. */
+  private async revoke(peer: number): Promise<void> {
+    const meta = await this.meta();
+    if (!meta?.secret) return;
+    meta.kicked = [...(meta.kicked ?? []), peer].slice(-MAX_KICKED);
+    await this.state.storage.put("meta", meta);
   }
 
   /** A guest gave up connecting. Two such guests from different addresses within 5 minutes delist the
@@ -383,33 +450,31 @@ export class Room {
     return r.n > MAX_MESSAGES_PER_S;
   }
 
-  async webSocketClose(ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): Promise<void> {
-    await this.onGone(ws);
+  async webSocketClose(ws: WebSocket, code: number, _reason: string, wasClean: boolean): Promise<void> {
+    await this.onGone(ws, !wasClean || code === 1006);
   }
 
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
-    await this.onGone(ws);
+    await this.onGone(ws, true);
   }
 
-  private async onGone(ws: WebSocket): Promise<void> {
+  /** `dropped`: the connection was lost, rather than closed by the peer or by us. */
+  private async onGone(ws: WebSocket, dropped = false): Promise<void> {
     const att = ws.deserializeAttachment() as Attachment | null;
     const peer = att?.peer;
     if (peer === undefined || att?.gone) return;  // announce a departure exactly once
     ws.serializeAttachment({ ...att, gone: true } as Attachment);
     const meta = await this.meta();
-    if (peer === 1) {
-      // Host gone: the session is over for everyone. Close the room first so a join that races
-      // the cleanup below is refused, delist it, then tell everyone, then report usage.
-      if (meta) { meta.open = false; await this.state.storage.put("meta", meta); }
-      if (meta?.pool) await this.dropRow(meta);
-      this.broadcast({ t: "closed", reason: "host_left" }, 1);
-      for (const s of this.state.getWebSockets()) {
-        const a = s.deserializeAttachment() as Attachment | null;
-        if (a && a.peer !== 1) s.serializeAttachment({ ...a, gone: true } as Attachment);
-        try { s.close(4002, "host left"); } catch {}
-      }
-      await this.account(true);
-      await this.state.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
+    if (peer === 1 && dropped && meta?.open && meta.secret) {
+      // The game itself is peer to peer and may well be running: hold the room for the host.
+      meta.hostGoneAt = Date.now();
+      await this.state.storage.put("meta", meta);
+      await this.state.storage.setAlarm(meta.hostGoneAt + Number(this.env.HOST_GRACE_S ?? 30) * 1000);
+      if (meta.pool) await this.dropRow(meta);   // its first beat after resuming lists it again
+      this.broadcast({ t: "host_away" }, 1);
+      await this.account();
+    } else if (peer === 1) {
+      await this.closeRoom(meta);
     } else {
       this.broadcast({ t: "peer_left", peer }, peer);
       if (meta?.listed) this.state.waitUntil(this.putRow(meta, false));
@@ -417,7 +482,24 @@ export class Room {
     }
   }
 
+  /** Host gone: the session is over for everyone. Close the room first so a join that races the
+   * cleanup below is refused, delist it, then tell everyone, then report usage. */
+  private async closeRoom(meta: Meta | undefined): Promise<void> {
+    if (meta) { meta.open = false; meta.hostGoneAt = undefined; await this.state.storage.put("meta", meta); }
+    if (meta?.pool) await this.dropRow(meta);
+    this.broadcast({ t: "closed", reason: "host_left" }, 1);
+    for (const s of this.state.getWebSockets()) {
+      const a = s.deserializeAttachment() as Attachment | null;
+      if (a && a.peer !== 1) s.serializeAttachment({ ...a, gone: true } as Attachment);
+      try { s.close(4002, "host left"); } catch {}
+    }
+    await this.account(true);
+    await this.state.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
+  }
+
   async alarm(): Promise<void> {
+    const meta = await this.meta();
+    if (meta?.open && meta.hostGoneAt) return this.closeRoom(meta);   // the grace ran out
     if (this.state.getWebSockets().length === 0) {
       await this.state.storage.deleteAll();
     }
@@ -430,6 +512,12 @@ function clientIp(req: Request): string {
 
 function hasTurn(ice: unknown[]): boolean {
   return ice.some((s: any) => [s?.urls].flat().some((u: unknown) => typeof u === "string" && /^turns?:/.test(u)));
+}
+
+/** What /resume must present for `peer`'s seat. Derived, so the room stores one secret, not one per join. */
+async function resumeToken(secret: string, peer: number): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${secret}:${peer}`));
+  return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function randomHex(bytes: number): string {

@@ -390,7 +390,7 @@ async function startDev(name, vars) {
   // Fresh state every run: the Limiter would otherwise remember the last one.
   const state = new URL(`../.wrangler/${name}`, import.meta.url).pathname;
   await rm(state, { recursive: true, force: true });
-  const args = ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", state];
+  const args = ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--inspector-port", "0", "--persist-to", state];
   for (const [k, v] of Object.entries(vars)) args.push("--var", `${k}:${v}`);
   const dev = spawn("npx", args, { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "pipe"], detached: true });
   dev.out = "";

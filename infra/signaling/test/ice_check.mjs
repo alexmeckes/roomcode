@@ -1,11 +1,14 @@
 // Reports which ICE servers the Worker hands to a new room. Credentials are never printed.
-// Usage: node test/ice_check.mjs [wss://host] [--expect-turn]
+// Usage: node test/ice_check.mjs [wss://host] [--app=key] [--expect-turn]
+//   --app          the app key to ask as (default roomcode-sample; TURN_APPS decides which keys get TURN)
 //   --expect-turn  exit 1 unless at least one turn:/turns: url is present (i.e. the TURN secrets are set)
 const args = process.argv.slice(2);
 const expectTurn = args.includes("--expect-turn");
 const base = (args.find((a) => !a.startsWith("--")) || process.env.SIGNAL_BASE || "wss://signal.roomcode.dev").replace(/\/$/, "");
 
-const ws = new WebSocket(base + "/create");
+const app = (args.find((a) => a.startsWith("--app=")) ?? "--app=roomcode-sample").slice(6);
+
+const ws = new WebSocket(`${base}/create?app=${encodeURIComponent(app)}`);
 const timer = setTimeout(() => { console.log("timeout waiting for 'created' from " + base); process.exit(2); }, 8000);
 ws.onerror = () => { console.log("websocket error connecting to " + base); process.exit(2); };
 ws.onmessage = (e) => {

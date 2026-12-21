@@ -29,6 +29,9 @@
   //   QUICK_LIMIT_PER_MIN          per address, /quick and its peek
   //   PUBLIC_CREATE_LIMIT_PER_MIN  per address, listed creates, on top of CREATE_LIMIT_PER_MIN
   //   TURN_TTL_S                   TURN credential lifetime
+  //   HOST_GRACE_S                 how long a room waits for a host whose connection dropped
+  //   TURN_APPS                    app keys whose rooms get TURN, each with a daily cap on credentials
+  //                                ("key:perDay,key:perDay"); other keys get STUN only. Empty: every room
   "vars": {
     "CREATE_LIMIT_PER_MIN": "30",
     "JOIN_LIMIT_PER_MIN": "120",
@@ -38,7 +41,9 @@
     "LISTING_TTL_S": "12",
     "QUICK_LIMIT_PER_MIN": "60",
     "PUBLIC_CREATE_LIMIT_PER_MIN": "6",
-    "TURN_TTL_S": "14400"
+    "TURN_TTL_S": "14400",
+    "HOST_GRACE_S": "30",
+    "TURN_APPS": "roomcode-sample:200"
   },
   "observability": { "enabled": true },
   // Public hostname on the roomcode.dev zone (Workers custom domain; DNS and TLS are automatic).
