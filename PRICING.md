@@ -7,7 +7,7 @@ Free until you ship. Cheaper than Unity, simpler than Photon. Never a CCU cap.
 - **The addon is MIT, forever.** Everything in `addons/roomcode`: ENet, WebRTC, Steam, physics
   props, voice, state, lobby, reconnect. No feature is held back from the free version.
 - **The signaling Worker is open source and self-hostable.** `infra/signaling` deploys to your
-  own Cloudflare account in two commands. Self-hosting has no limits and owes us nothing.
+  own Cloudflare account in two commands (`docs/getting-started.md`). Self-hosting has no limits and owes us nothing.
 - **Roomcode Cloud is the hosted version of that Worker** at `signal.roomcode.dev`, with TURN
   relay for the sessions that cannot connect directly. It is the only thing that costs money.
 - **Pro features are paid and never in the free repo**: host migration, console transports,
@@ -82,5 +82,6 @@ or account plumbing in your game.
 ## Not decided yet
 
 Billing itself (Stripe, invoices, dashboards) is not built. Today the Worker meters session-hours
-per app key (`GET /usage?app=<key>` on your deployment) and enforces nothing. When Cloud goes
-live, existing app keys keep their history and the free tier applies from that day, not before.
+per app key (`GET /usage?app=<key>` on your deployment) and enforces no allowance. Relay is what
+costs us money, so only registered app keys get it (`TURN_APPS`, with a daily cap on credentials);
+every other room connects directly. When Cloud goes live, existing app keys keep their history and the free tier applies from that day, not before.

@@ -237,7 +237,8 @@ take-over and `REST` path, a client's thrown prop is handed back from its home p
 The host broadcasts `PEER_LIST` (id, name, ready, state) whenever membership or a ready flag
 changes, to every peer that has been welcomed, so clients have the same `peers` dictionary as
 the host. `kick(id, reason)` sends `KICKED` first, tells the transport (the signaling room drops
-the socket), then disconnects half a second later; the client ends its session with that reason.
+the socket), then disconnects half a second later; the client ends its session with that reason. A
+peer whose build speaks another protocol version is sent off the same way, with `version_mismatch`.
 
 `HELLO` carries a 16-byte identity. The host maps identities to peer ids and keeps a `persist`
 dictionary per identity. A reconnect with a known identity whose old peer is gone emits
@@ -302,13 +303,37 @@ nothing is deferred; the cap only bites when far more than 40 things move at onc
 ## Worker limits
 
 Rooms are capped (`/create?max=N`, default 8). Refusals arrive as a message on an accepted socket,
-`{t:"error", reason}` with `no_such_room`, `host_left`, `room_full` or `rate_limited` (and the
+`{t:"error", reason}` with `no_such_room`, `host_left`, `host_away`, `room_full` or `rate_limited` (and the
 public-table reasons below), then a close 4004 carrying the same reason, so the client can show why.
 Kicks (close 4000, or 4005 for flooding) and a departed host (4002) also send a message first.
 Desktop Godot discards a message that arrives in the same poll as the close, so `NetSignalingClient`
 falls back to the close code and reason. Per-IP fixed windows (30 creates, 6 listed creates, 60 quick
 searches and 120 joins a minute; an IPv6 address counts by its /64) live in a `Limiter` Durable Object;
 a socket sending more than 60 messages a second or a message over 16 KB is kicked.
+
+Only the app keys in `TURN_APPS` (`key:perDay,...`) get relay credentials, up to that many sets a day;
+any other room gets STUN and connects directly. Unset, as in a self-hosted Worker, every room gets them.
+
+## When a signaling connection drops
+
+The Worker introduces players; the game runs between them. So its connections may come and go (a Wi-Fi
+blip, say) without touching the game, and only the peer link says who has left:
+
+- **The Worker says a peer is gone** while that peer's data channels are open: the transport only
+  doubts it. `DOUBT_S` (3 s) later it drops the peer if nothing arrived from it in the last `HEARD_S`
+  (2 s); every link carries a ping or a pong each half second. A peer that closes its connection is gone
+  at once, as before.
+- **A dropped connection comes back by itself.** The `created` and `joined` frames carry a `resume`
+  token, and `NetSignalingClient` reopens `/resume/<CODE>?peer=N&token=T` after half a second, then with
+  growing gaps (`RESUME_DELAYS`), for two minutes at the most. A WebSocket ping every 15 s notices a
+  connection that died without a word.
+- **The room waits for its host.** A host whose connection was lost, rather than closed, has
+  `HOST_GRACE_S` (30 s) to resume. Meanwhile guests hear `host_away`, a new join is refused with
+  `host_away`, and a public table leaves the Directory. Then the room closes as if the host had left.
+  On `resumed` the host offers a connection to everyone in the room it has no open link to.
+
+Only a room created with `resume=1` gets this, so hosts from before it keep the old behaviour. A kicked
+peer's token stops working.
 
 ## Public tables and Quick Play
 
@@ -377,7 +402,7 @@ or peer id is carried over, so it is not host migration.
 
 **Switches and refusals.** The Worker's `wrangler.jsonc` holds the switches (`QUICK` is `off` until a
 deploy turns it `on`, `QUICK_OFF_POOLS`, `PUBLIC_RELAY`, `LISTING_TTL_S`, `QUICK_LIMIT_PER_MIN`,
-`PUBLIC_CREATE_LIMIT_PER_MIN`, `TURN_TTL_S`); the repo is the source of truth. With Quick Play off,
+`PUBLIC_CREATE_LIMIT_PER_MIN`, `TURN_TTL_S`, `TURN_APPS`, `HOST_GRACE_S`); the repo is the source of truth. With Quick Play off,
 a listed create comes out unlisted and `/quick` answers `quick_off`. The new refusal reasons are
 `no_public_room`, `quick_off`, `banned`, `no_relay` and `host_away`, plus `seat_found` (the answer to a
 peek) and `host_ok` (the answer to a status check). A desktop client may lose a frame that is followed

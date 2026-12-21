@@ -96,8 +96,9 @@ a .tres, or build in code. Dictionaries with the same keys still work everywhere
 - `quick` : `Array[String]` = `[]` — join: seat me at the best listed table in these pools, first one preferred (no code needed). Fails with "no_public_room" when none fits
 - `avoid` : `Array[String]` = `[]` — join with `quick`: room codes not to try (up to 8)
 - `follow` = `""` — join with `quick`: try the table hosted with `from` = this code first
-- `connect_timeout_s` = `0.0` — join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
+- `connect_timeout_s` = `30.0` — join: give up when no data channel opens within this many seconds of the joined frame (0 = never); fails with "timeout"
 - `lobby_type` = `"friends"`
+- `app_id` = `480` — your Steam App ID; 480 is Valve's development sandbox
 - `lag_sim` = `true` — wrap the peer so the settings below apply (zero = pass-through)
 - `latency_ms` = `0.0` — one-way
 - `jitter_ms` = `0.0`
@@ -176,7 +177,7 @@ host validates. Late joiners and peers finishing a level load get the full state
 - `kind() -> int` — NetSchema.Kind.STATE.
 - `has_authority() -> bool` — May this peer write directly? Host by default; the owner when owner_authority is set.
 - `get_value(key: String, default: Variant = null) -> Variant` — Current value of a key, or `default` when unset.
-- `set_value(key: String, value: Variant) -> void` — Authority: apply and replicate. Anyone else: ask the host.
+- `set_value(key: String, value: Variant) -> void` — Authority: apply and replicate. Anyone else: ask the host. A value equal to the current one is not sent; an Array or Dictionary you changed in place counts as changed when you set it again.
 - `erase(key: String) -> void` — Remove a key everywhere (replicated as a null value; `changed` fires with null).
 - `request(key: String, value: Variant) -> void` — Ask the host to set a value. The host answers by replicating the change (or staying silent).
 - `handle_event(type: int, from: int, r: NetPacketReader) -> void` — STATE_SET from the authority (relayed by the host) or STATE_REQUEST from a peer.
@@ -322,6 +323,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `S24_MAX` = `8388607.0`
 - `S24_MIN` = `-8388608.0`
 - `ANGLE_SCALE` = `65536.0 / TAU` — one angle (2D states): a full turn in a u16
+- `DEFAULT_SIGNAL_URL` = `"wss://signal.roomcode.dev"`
 
 **Methods**
 
@@ -335,7 +337,7 @@ Wire constants shared by every peer. Changing anything here bumps PROTOCOL_VERSI
 - `static tick_in_physics() -> bool` — Deprecated: tick_mode() is "after_physics".
 - `static interpolation_delay_ticks() -> int` — Project setting roomcode/interpolation_delay_ticks (default 3). With roomcode/interpolation "adaptive" (the default): the delay each peer's render clock starts at (never below NetRenderClock.FLOOR) before it moves, at a bounded rate, to what the measured jitter needs, and the delay an entity draws at behind its own buffer while no snapshot from its peer has reached that clock yet (a pose set by an event). With "fixed": the render delay itself. Either way, a NetTransform whose own interpolation_delay_ticks is >= 0 keeps that fixed delay instead.
 - `static interpolation() -> String` — Project setting roomcode/interpolation: "adaptive" (the default) or "fixed"; see NetRenderClock. "fixed" is the opt-out: a constant interpolation_delay_ticks behind each buffer's arrival clock.
-- `static signal_url() -> String` — Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
+- `static signal_url() -> String` — Signaling Worker for the WebRTC transport (project setting roomcode/signal_url); the hosted one by default.
 - `static app_key() -> String` — App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
 - `static snapshot_byte_cap() -> int`
 
@@ -1064,6 +1066,7 @@ for connection events; the transport only knows how to build and tear down the p
 - `on_peer_connected(_id: int) -> void` — Called by the session when a peer connects (host side); transports may tune per-peer settings.
 - `on_connected() -> void` — Called by the session once the local client is connected to the host.
 - `on_peer_disconnected(_id: int) -> void` — Called by the session when a peer's disconnect reaches it (host: any peer; client: the host).
+- `heard_from(_id: int) -> void` — The session received a packet from peer `id`.
 - `is_peer_connected(id: int) -> bool` — False when the transport already knows peer `id` is gone although the session has not handled its disconnect yet: when two peers drop in the same poll, the handlers of the first disconnect run while the second peer's connection is already closed. The session skips sends to such peers.
 - `supports_invites() -> bool` — Has an invite UI (Steam overlay).
 - `kick(_id: int, _ban: bool = false) -> void` — Host: the session is dropping this peer; transports with their own membership (signaling rooms, Steam lobbies) evict it there too. `ban` also keeps its address out of a listed room until the room closes; transports without such rooms ignore it.
@@ -1078,6 +1081,8 @@ for connection events; the transport only knows how to build and tear down the p
 `addons/roomcode/transport/signaling_client.gd` · extends `RefCounted`
 
 WebSocket client for the roomcode signaling Worker (infra/signaling). Messages are JSON.
+A connection that drops after the room was entered is opened again by itself (RESUME_DELAYS), with
+the token the Worker handed out, so the room keeps its code and this peer its seat.
 The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must match; the Worker answers 400 otherwise.
 
 **Signals**
@@ -1089,9 +1094,11 @@ The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must m
 - `offer_received(from: int, sdp: String)`
 - `answer_received(from: int, sdp: String)`
 - `ice_received(from: int, mid: String, index: int, sdp: String)`
+- `host_away()` — The Worker lost the host's connection and holds the room for it to come back.
+- `resumed(peers: Array)` — A dropped connection is back in its seat. `peers`: the ids the Worker has in the room now.
 - `kicked()`
 - `closed(reason: String)`
-- `disconnected(code: int)`
+- `disconnected(code: int)` — for good: after a drop, once resuming was refused or given up
 
 **Properties**
 
@@ -1101,6 +1108,9 @@ The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must m
 **Constants**
 
 - `POOL_PATTERN` = `"^[a-z0-9-]{1,40}$"`
+- `RESUME_GIVE_UP_S` = `120.0` — Seconds before each attempt to resume after a drop; the last one repeats until RESUME_GIVE_UP_S.
+- `RESUME_ATTEMPT_S` = `8.0` — An attempt that has not connected after this long is dropped for the next one.
+- `HEARTBEAT_S` = `15.0` — WebSocket pings, so a connection that died without a word (a network change) is noticed. Browsers watch their own.
 
 **Methods**
 
@@ -1116,6 +1126,7 @@ The pattern a pool name (as sent, with its "-r<PROTOCOL_VERSION>" suffix) must m
 - `poll() -> void`
 - `static create_url(url: String, app_key: String, max_peers: int, pool: String = "", from: String = "") -> String` — The /create URL; "" (after a push_error) when the pool is invalid.
 - `static quick_url(url: String, app_key: String, pools: Array, avoid: Array = [], follow: String = "", peek_code: String = "", peek: bool = false) -> String` — The /quick URL; "" (after a push_error) when there is no pool or one is invalid.
+- `static resume_url(url: String, code: String, peer: int, token: String) -> String` — The /resume URL: this peer's own seat, with the token from its created or joined frame.
 - `static status_url(url: String, code: String) -> String` — The /status URL.
 - `static pool_key(pool: String) -> String` — A pool as the Worker sees it: the name plus "-r<PROTOCOL_VERSION>", so builds with different wires never meet. "" after a push_error when the result is not a valid pool name.
 
@@ -1131,6 +1142,7 @@ Needs steam_appid.txt (480 = Spacewar, Valve's dev sandbox) or your own App ID.
 **Constants**
 
 - `DEV_APP_ID` = `480`
+- `LOBBY_TYPES` = `{"private": LobbyType.PRIVATE, "friends": LobbyType.FRIENDS_ONLY, "public": LobbyType.PUBLIC, "invisible": LobbyType.INVISIBLE}`
 - `CHAT_ROOM_ENTER_SUCCESS` = `1`
 
 **Methods**
@@ -1143,8 +1155,9 @@ Needs steam_appid.txt (480 = Spacewar, Valve's dev sandbox) or your own App ID.
 - `describe() -> String` — "steam lobby ID".
 - `supports_invites() -> bool` — Yes: invite_overlay().
 - `invite_overlay() -> void` — Open the Steam overlay's invite dialog for the current lobby.
-- `host(opts: Dictionary = {}) -> Error` — opts: lobby_type (friends only by default), max_peers (8), plus lag-sim keys. room_created(lobby id) fires when Steam answers.
+- `host(opts: Dictionary = {}) -> Error` — opts: lobby_type ("private", "friends" (the default), "public" or "invisible", or a LobbyType), max_peers (8), app_id (480, Valve's sandbox; set your own before you ship), plus lag-sim keys. room_created(lobby id) fires when Steam answers.
 - `join(opts: Dictionary = {}) -> Error` — opts: code (lobby id as a string), plus lag-sim keys.
+- `static lobby_type_of(v: Variant) -> int` — A lobby_type option as a LobbyType: one of LOBBY_TYPES by name, or the number itself.
 - `leave() -> void` — Leave the lobby and close the peer.
 
 ## NetWebRTCTransport
@@ -1154,6 +1167,7 @@ Needs steam_appid.txt (480 = Spacewar, Valve's dev sandbox) or your own App ID.
 WebRTC in star topology: guests connect to the host only; SceneMultiplayer relays through the host.
 Signaling and ICE servers come from the roomcode Worker (infra/signaling). Desktop builds need the
 official webrtc-native GDExtension; web builds use the browser's WebRTC.
+Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable, voice unreliable.
 
 **Properties**
 
@@ -1162,13 +1176,15 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 
 **Constants**
 
-- `DEFAULT_SIGNAL_URL` = `"ws://127.0.0.1:8787"`
-- `CHANNELS_CONFIG` = `[` — Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable, voice unreliable.
+- `CHANNELS_CONFIG` = `[`
 - `LISTING_BEAT_S` = `5.0` — A listed room's host sends its listing this often (seconds), changed or not; the Worker drops a table whose host has not been heard from for LISTING_TTL_S (12). The session's frame drives it, so a frozen game loop stops the beat and the table falls out of search.
 - `CONNECT_DEADLINE_S` = `20.0` — The host of a listed room kicks, with a ban, a peer whose connection has not opened this long (seconds) after its peer_joined: a seat squatter.
 - `PROBE_TIMEOUT_S` = `3.0` — check_host and peek_quick give up (and answer "no answer") after this long (seconds).
 - `RELAY_RETRY_S` = `2.5` — Relay policy: the host builds a guest's connection again, on a fresh socket, when it has not opened this long (seconds) after the guest's answer and one side still has no relay candidate. Only relay candidates are exchanged, so such a connection can never open. A TURN allocation can fail outright (webrtc-native allocates over UDP only, and a TURN server may never answer a new socket, or answer 437), and a fresh socket gets fresh allocations.
 - `RELAY_RETRIES` = `2` — How many times the host builds one guest's connection again (see RELAY_RETRY_S).
+- `CONNECT_TIMEOUT_S` = `30.0` — A guest gives up ("timeout") when no data channel has opened this long (seconds) after the joined frame; the connect_timeout_s option changes it.
+- `DOUBT_S` = `3.0` — The Worker sees signaling sockets, not the game. When it says a peer is gone while that peer's data channels are open, the peer is only doubted: DOUBT_S later it is dropped if nothing was heard from it in the last HEARD_S (every link carries a ping or a pong each NetSession.PING_INTERVAL).
+- `HEARD_S` = `2.0`
 
 **Methods**
 
@@ -1182,8 +1198,9 @@ official webrtc-native GDExtension; web builds use the browser's WebRTC.
 - `peek_quick(pools: Array, own_code: String) -> void` — Ask the Worker, on a fresh socket, whether a table in `pools` other than `own_code`'s (empty for an unlisted table) could take this host's players. Takes no seat. Emits quick_peeked(true) for a qualifying table, false for none or no answer within PROBE_TIMEOUT_S.
 - `path_info() -> String` — What ICE had to work with. webrtc-native does not expose the selected pair, so with policy "all" this reports the candidate types exchanged; "relay" means every packet is relayed.
 - `host(opts: Dictionary = {}) -> Error` — opts: signal_url (project setting roomcode/signal_url), ice_policy ("all"|"relay"), app_key (usage metering; project setting roomcode/app_key), max_peers (room cap, 8; 8 at the most for a listed room), public (a pool name: list the table for strangers; the addon adds "-r<PROTOCOL_VERSION>"), from (the code of the table this one replaces, for followers), plus lag-sim keys. room_created(code) fires once the Worker answers; room_info says whether the table got listed.
-- `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), or quick (pool names: seat me at the best listed table, first pool preferred; fails with "no_public_room" when none fits) with avoid (codes to skip), follow (the code of the table the host moved from) and connect_timeout_s (fail with "timeout" when no data channel opens that long after the joined frame; 0 = never), plus signal_url, ice_policy and the lag-sim keys.
+- `join(opts: Dictionary = {}) -> Error` — opts: code (6 characters), or quick (pool names: seat me at the best listed table, first pool preferred; fails with "no_public_room" when none fits) with avoid (codes to skip), follow (the code of the table the host moved from), either with connect_timeout_s (fail with "timeout" when no data channel opens that long after the joined frame; default CONNECT_TIMEOUT_S, 0 = never), plus signal_url, ice_policy and the lag-sim keys.
 - `poll() -> void` — Pumps the signaling WebSocket and the timers (listing beat, connect timeout and deadline, relay retries, probes); the session calls this every frame.
+- `heard_from(id: int) -> void` — The session heard from a peer; see DOUBT_S.
 - `leave() -> void` — Close signaling and every peer connection.
 
 ## NetHud

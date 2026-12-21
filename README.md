@@ -66,9 +66,9 @@ SIGNAL_BASE=wss://signal.roomcode.dev node infra/signaling/test/signaling.test.m
 ```
 
 The host prints `room code: ABC123` and shows it in the HUD. The menu has the same options.
-To deploy the Worker: `npx wrangler login`, `npx wrangler deploy`, then `./setup_turn.sh` in
+To deploy your own: `npx wrangler login`, `npx wrangler deploy -c wrangler.selfhost.jsonc`, then `./setup_turn.sh` in
 `infra/signaling` to store a Cloudflare Realtime TURN key as Worker secrets so relayed connections
-work behind hard NATs (the deployed Worker has one). Without the key the Worker hands out STUN
+work behind hard NATs (the hosted Worker has one, for the app keys in its `TURN_APPS`). Without the key the Worker hands out STUN
 only; `node test/ice_check.mjs` shows which it is currently serving. `--ice=relay` (or `ICE=relay`
 for the scenarios) exchanges only TURN candidates, forcing every packet through the relay.
 `test/integration/scenario_crossnet.sh` runs the grab/throw check against a GitHub Actions runner
@@ -82,8 +82,8 @@ scene, host or join. `docs/api.md` lists every public member; `AGENTS.md` is the
 invariants for anyone (or any agent) working in the repo. `docs/web-demo.md` exports the sample to
 a browser, where it joins the same WebRTC rooms as desktop builds.
 
-1. Copy `addons/roomcode` into your project and enable the plugin. Add `Roomcode` as an autoload
-   pointing at `addons/roomcode/net.gd` (the sample's `project.godot` shows the settings).
+1. Copy `addons/roomcode` into your project and enable the plugin. That adds the `Roomcode` autoload
+   and the `roomcode/*` project settings.
 2. Put a `NetProp` child under any `RigidBody3D` you want grabbable.
 3. Put `NetPlayer` and `NetGrabber` children under your `CharacterBody3D` player scene and list
    the scene in `Roomcode.spawnable_scenes`.
@@ -146,6 +146,8 @@ test/integration/scenario_stress.sh                # 200 boxes, two players shov
 test/integration/scenario_hazard.sh                # throw into a pit, fall out, die, spectate, respawn
 test/integration/scenario_rejoin.sh                # @rpc chat, scored events, leave, rejoin with score and slot
 test/integration/scenario_hostquit.sh              # host kicks one client, then leaves (TRANSPORT=webrtc too)
+test/integration/scenario_signaldrop.sh            # signaling connections cut mid-game: the game and the code survive (local Worker)
+test/integration/plugin_install.sh                 # a blank project: enabling the plugin is the whole install
 test/integration/scenario_latency.sh               # input to drawn motion (i2m), the host's share, underruns
 test/integration/scenario_bodies.sh                # NetInput + NetBody: agreement, late join, bytes per guest
 test/integration/scenario_quick.sh                 # public tables: five players, a move, a frozen host (local Worker)

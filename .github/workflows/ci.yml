@@ -28,6 +28,8 @@ jobs:
         run: GODOT=godot timeout 180 test/run_integration.sh
       - name: Minimal sample smoke (sample/minimal)
         run: GODOT=godot timeout 60 test/integration/minimal_smoke.sh
+      - name: Plugin install (blank project)
+        run: GODOT=godot timeout 200 test/integration/plugin_install.sh
       - name: Scenario grab/throw @ 200 ms, 10% loss
         run: LAG=200 LOSS=0.10 JITTER=30 GODOT=godot timeout 120 test/integration/scenario_grab_throw.sh
       - name: Scenario contest (late join, denied grab, holder crash)
@@ -56,6 +58,8 @@ jobs:
         run: GODOT=godot timeout 120 test/integration/scenario_bodies.sh
       - name: Scenario Quick Play (local Worker, five players, a move and a frozen host)
         run: GODOT=godot timeout 180 test/integration/scenario_quick.sh
+      - name: Scenario signaling drop (local Worker, connections cut mid-game)
+        run: GODOT=godot timeout 120 test/integration/scenario_signaldrop.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

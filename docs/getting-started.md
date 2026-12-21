@@ -7,19 +7,18 @@ repo, so compare against it whenever something looks off.
 ## 1. Install the addon (2 minutes)
 
 1. Copy `addons/roomcode` into your project's `addons/` folder.
-2. Project > Project Settings > Plugins: enable **roomcode**.
-3. Project Settings > Autoload: add `addons/roomcode/net.gd` with the name **Roomcode**. The name matters:
-   entities find the session through it.
-4. Optional but recommended, in the `[roomcode]` section of `project.godot` (or through the settings
-   dialog once the plugin registers them): `tick_rate=30`, `interpolation_delay_ticks=3`,
-   `world_bound=300.0`, `snapshot_byte_cap=1200`, `tick_mode="free"`, `interpolation="adaptive"`.
-   These are the defaults; you can skip this. `tick_mode="after_physics"` with the physics tick
+2. Project > Project Settings > Plugins: enable **roomcode**. That adds the `Roomcode` autoload
+   (entities find the session through that name) and lists the `roomcode/*` settings in Project
+   Settings with Advanced Settings on.
+3. Optional: the settings. The defaults are `tick_rate=30`, `interpolation_delay_ticks=3`,
+   `world_bound=300.0`, `snapshot_byte_cap=1200`, `tick_mode="free"`, `interpolation="adaptive"`,
+   and you can skip this. `tick_mode="after_physics"` with the physics tick
    rate a whole multiple of `tick_rate` (60 and 60, or 60 and 30) sends each tick right after the
    physics step it carries (see `NetTime`; the older `tick_in_physics=true` still selects it).
    `interpolation="adaptive"` draws remote things at a delay that follows the link's jitter,
    starting from `interpolation_delay_ticks`; `interpolation="fixed"` keeps a constant
    `interpolation_delay_ticks` instead (see `NetRenderClock`).
-5. For WebRTC on desktop, fetch the official `webrtc-native` extension:
+4. For WebRTC on desktop, fetch the official `webrtc-native` extension:
    `tools/fetch_extensions.sh webrtc` (or download it from the Godot Asset Library into
    `addons/webrtc_native`). Browsers need nothing. Steam needs GodotSteam (`fetch_extensions.sh
    godotsteam`) and a running Steam client.
@@ -78,20 +77,10 @@ Add a **NetHud** (CanvasLayer) anywhere to see RTT, bandwidth and entity counts,
 **NetLagSimPeer** is already wrapped around every transport: pass `latency_ms` and `loss` in the
 options to feel 200 ms before your friends do.
 
-## 5. Room codes over WebRTC (10 minutes, one-time)
+## 5. Room codes over WebRTC (2 minutes)
 
-You need a signaling Worker. Deploy your own copy of `infra/signaling` to your Cloudflare account
-(free tier is plenty):
-
-```sh
-cd infra/signaling
-npm ci
-npx wrangler login
-npx wrangler deploy          # prints https://<name>.<you>.workers.dev
-./setup_turn.sh              # optional: a TURN key so hard NATs relay instead of failing
-```
-
-Put the URL in `project.godot` as `roomcode/signal_url="wss://<name>.<you>.workers.dev"`. Then:
+Room codes go through the hosted signaling Worker at `signal.roomcode.dev`, the default, so there
+is nothing to set up:
 
 ```gdscript
 Roomcode.host(NetWebRTCTransport.new())                      # room_created(code) fires on the transport
@@ -99,7 +88,24 @@ Roomcode.join(NetWebRTCTransport.new(), {"code": "ABC123"})
 ```
 
 Show the code from `Roomcode.transport.room_created` in your lobby; the friend types it in. The same
-build exported for the web joins the same rooms (see `docs/web-demo.md`).
+build exported for the web joins the same rooms (see `docs/web-demo.md`). A guest that cannot reach
+the host within 30 seconds (`connect_timeout_s`) ends with `session_ended("timeout")`.
+
+Without an app key, players connect directly, which most networks allow. The relay for the ones that
+do not (some campus and mobile networks) needs a key: write to alex@hugebrain.ai for one and put it in
+`roomcode/app_key`.
+
+To run your own Worker instead, deploy `infra/signaling` to your Cloudflare account (the free tier is
+plenty) and put the URL it prints in `roomcode/signal_url`, as `wss://`:
+
+```sh
+cd infra/signaling
+npm ci
+npx wrangler login
+npx wrangler deploy -c wrangler.selfhost.jsonc    # prints https://my-roomcode-signaling.<you>.workers.dev
+# optional: a TURN key, so hard networks relay instead of failing
+WORKER=my-roomcode-signaling SIGNAL_BASE=wss://my-roomcode-signaling.<you>.workers.dev ./setup_turn.sh
+```
 
 ## 6. Steam lobbies (5 minutes)
 
@@ -107,7 +113,7 @@ With GodotSteam installed and Steam running (App ID 480 for development, `steam_
 project root):
 
 ```gdscript
-Roomcode.host(NetSteamTransport.new(), {"lobby_type": "friends", "max_peers": 8})
+Roomcode.host(NetSteamTransport.new(), {"lobby_type": "friends", "max_peers": 8, "app_id": 480})
 Roomcode.transport.invite_overlay()                          # Shift+Tab invite dialog
 Roomcode.join(NetSteamTransport.new(), {"code": str(lobby_id)})
 ```

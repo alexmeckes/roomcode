@@ -34,14 +34,15 @@ that doubles as the test harness. Read this, then `docs/concepts.md` (design) an
   the player and logger behind `scenario_bodies.sh` / `compare_bodies.py`.
 - `infra/signaling/` the Worker (`src/index.ts`, `src/room.ts`, `src/limiter.ts`; `src/directory.ts`
   the listed tables of Quick Play, one Durable Object per app key, memory only; `src/addr.ts` the
-  address key, an IPv6 address by its /64), its Node tests (`test/signaling.test.mjs`,
-  `test/quick.test.mjs`), `setup_turn.sh`, `test/ice_check.mjs`. Deployed at `https://signal.roomcode.dev`.
+  address key, an IPv6 address by its /64; `src/turn.ts` which app keys get relay), its Node tests (`test/signaling.test.mjs`,
+  `test/quick.test.mjs`), `setup_turn.sh`, `test/ice_check.mjs`. `wrangler.jsonc` is the hosted
+  Worker at `https://signal.roomcode.dev`; `wrangler.selfhost.jsonc` is what anybody else deploys.
 - `test/` unit (`test/unit/test_*.gd`, runner `test/run_tests.gd`), in-process integration
   (`test/integration/*.gd`), multi-process scenarios (`test/integration/scenario_*.sh` + bots +
   `compare_logs.py`), `test/run_all.sh` for everything, `test/bench/` the sizing benchmark.
 - `PRICING.md` the business model: MIT addon, open self-hostable Worker, hosted Cloud metered
   in session-hours (a room with two or more peers). The Worker meters per app key (`/create?app=`,
-  `GET /usage?app=`); nothing is enforced yet.
+  `GET /usage?app=`); no allowance is enforced yet, but only the keys in `TURN_APPS` get relay.
 - `tools/` `fetch_extensions.sh` (webrtc-native, TwoVoIP, GodotSteam into `addons/`, git-ignored),
   `gen_api_docs.py` (regenerate `docs/api.md` after editing doc comments).
 
@@ -54,7 +55,7 @@ test/run_all.sh                                # everything, with a table (about
 test/integration/scenario_grab_throw.sh        # one scenario; LAG/LOSS/JITTER env vars
 PORT=47100 test/run_all.sh                     # every ENet socket (scenarios, in-process and unit tests) is PORT + a fixed offset (default 47000)
 cd infra/signaling && node test/signaling.test.mjs && npx wrangler deploy
-cd infra/signaling && node test/quick.test.mjs # Quick Play in the Worker (its own wrangler dev on 8797; signaling.test.mjs uses 8799, scenario_quick.sh 8790)
+cd infra/signaling && node test/quick.test.mjs # Quick Play in the Worker (its own wrangler dev on 8797; signaling.test.mjs uses 8799, scenario_quick.sh 8790, scenario_signaldrop.sh 8793)
 godot --headless --path . --export-release Web build/web/index.html && node tools/serve_web.mjs   # browser build (docs/web-demo.md)
 ```
 
