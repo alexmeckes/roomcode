@@ -33,7 +33,7 @@
     "CREATE_LIMIT_PER_MIN": "30",
     "JOIN_LIMIT_PER_MIN": "120",
     "QUICK": "on",
-    "QUICK_OFF_POOLS": "full-w2-r6",
+    "QUICK_OFF_POOLS": "",
     "PUBLIC_RELAY": "1",
     "LISTING_TTL_S": "12",
     "QUICK_LIMIT_PER_MIN": "60",
