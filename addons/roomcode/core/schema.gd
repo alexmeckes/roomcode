@@ -69,6 +69,8 @@ const S24_MAX := 8388607.0
 const S24_MIN := -8388608.0
 const ANGLE_SCALE := 65536.0 / TAU   ## one angle (2D states): a full turn in a u16
 
+const DEFAULT_SIGNAL_URL := "wss://signal.roomcode.dev"
+
 static func world_bound() -> float:
 	return float(ProjectSettings.get_setting("roomcode/world_bound", 300.0))
 
@@ -126,9 +128,9 @@ static func interpolation() -> String:
 		return "adaptive"
 	return m
 
-## Default signaling Worker for the WebRTC transport (project setting roomcode/signal_url).
+## Signaling Worker for the WebRTC transport (project setting roomcode/signal_url); the hosted one by default.
 static func signal_url() -> String:
-	return String(ProjectSettings.get_setting("roomcode/signal_url", "ws://127.0.0.1:8787"))
+	return String(ProjectSettings.get_setting("roomcode/signal_url", DEFAULT_SIGNAL_URL))
 
 ## App key sent to the signaling Worker for usage metering (project setting roomcode/app_key).
 static func app_key() -> String:
