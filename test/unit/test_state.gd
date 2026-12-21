@@ -24,3 +24,38 @@ func test_offline_apply_and_signal() -> void:
 	assert_eq(st.get_value("missing", -1), -1)
 	holder.free(); st.free()
 	done()
+
+## An Array or Dictionary changed in place and set again is a change, with the old contents as `old`;
+## setting it untouched is not. Two values of different types are different (== between them is an error).
+func test_changed_in_place_and_across_types() -> void:
+	var st := NetState.new()
+	var got := []
+	st.changed.connect(func(k, v, old): got.append([k, str(v), str(old)]))
+	st._apply("inv", ["sword"])
+	var inv: Array = st.get_value("inv")
+	inv.append("shield")
+	assert_true(st._apply("inv", inv), "an array changed in place")
+	assert_true(not st._apply("inv", inv), "the same array again")
+	assert_true(not st._apply("inv", ["sword", "shield"]), "an equal array")
+	st._apply("hp", {"a": {"n": 1}})
+	st.get_value("hp")["a"]["n"] = 2
+	assert_true(st._apply("hp", st.get_value("hp")), "a nested dictionary changed in place")
+	st._apply("raw", PackedByteArray([1]))
+	var raw: PackedByteArray = st.get_value("raw")
+	raw.append(2)
+	assert_true(st._apply("raw", raw), "a packed array changed in place")
+	assert_eq(got[1], ["inv", str(["sword", "shield"]), str(["sword"])], "old is what it was")
+	st._apply("winner", 0)
+	assert_true(st._apply("winner", "blue"), "int to String")
+	assert_eq(st.get_value("winner"), "blue")
+	st.free()
+	done()
+
+## Mirrored properties are watched the same way.
+func test_mirrored_array_changed_in_place() -> void:
+	assert_true(not NetState._same(NetState._copy([1]), [1, 2]) and NetState._same(NetState._copy([1, [2]]), [1, [2]]), "copies compare by content")
+	var a := [1, [2]]
+	var c: Array = NetState._copy(a)
+	(a[1] as Array).append(3)
+	assert_true(not NetState._same(a, c), "the copy is deep")
+	done()

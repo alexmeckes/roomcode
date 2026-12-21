@@ -19,7 +19,8 @@ signal request_received(from: int, key: String, value: Variant)   ## host, befor
 var validate: Callable = Callable()
 
 var values := {}
-var _sent := {}
+var _sent := {}   # mirrored property -> a copy of the value last replicated
+var _last := {}   # key -> a copy of its value, so an Array or Dictionary changed in place is seen as changed
 
 ## NetSchema.Kind.STATE.
 func kind() -> int:
@@ -30,7 +31,8 @@ func _ready() -> void:
 	for p in sync_properties:
 		if node and p in node:
 			values[p] = node.get(p)
-			_sent[p] = node.get(p)
+			_last[p] = _copy(node.get(p))
+			_sent[p] = _copy(node.get(p))
 	if session:
 		session.peer_joined.connect(_send_full)
 		session.peer_level_ready.connect(_send_full)
@@ -46,7 +48,8 @@ func has_authority() -> bool:
 func get_value(key: String, default: Variant = null) -> Variant:
 	return values.get(key, default)
 
-## Authority: apply and replicate. Anyone else: ask the host.
+## Authority: apply and replicate. Anyone else: ask the host. A value equal to the current one is not
+## sent; an Array or Dictionary you changed in place counts as changed when you set it again.
 func set_value(key: String, value: Variant) -> void:
 	if session == null or not session.active:
 		_apply(key, value)   # offline: local only, so single-player and editor previews still work
@@ -77,18 +80,20 @@ func request(key: String, value: Variant) -> void:
 
 func _apply(key: String, value: Variant) -> bool:
 	var had := values.has(key)
-	var old: Variant = values.get(key)
-	if had and old == value:
+	var old: Variant = _last.get(key)
+	if had and _same(old, value):
 		return false
 	if value == null:
 		if not had:
 			return false
 		values.erase(key)
+		_last.erase(key)
 	else:
 		values[key] = value
+		_last[key] = _copy(value)
 	if key in sync_properties and node:
 		node.set(key, value)
-		_sent[key] = value
+		_sent[key] = _copy(value)
 	changed.emit(key, value, old)
 	return true
 
@@ -102,8 +107,8 @@ func _on_tick(_tick: int) -> void:
 		return
 	for p in sync_properties:
 		var v: Variant = node.get(p)
-		if v != _sent.get(p):
-			_sent[p] = v
+		if not _same(v, _sent.get(p)):
+			_sent[p] = _copy(v)
 			set_value(p, v)
 
 func _host_request(from: int, key: String, value: Variant) -> void:
@@ -145,6 +150,16 @@ func write_spawn_state(w: NetPacketWriter) -> void:
 ## Counterpart of write_spawn_state.
 func read_spawn_state(r: NetPacketReader) -> void:
 	_apply_many(_decode(r))
+
+## Equal values of the same type (== between, say, an int and a String is a script error).
+static func _same(a: Variant, b: Variant) -> bool:
+	return typeof(a) == typeof(b) and a == b
+
+## Arrays, dictionaries and packed arrays are passed by reference; everything else sent here is not.
+static func _copy(v: Variant) -> Variant:
+	if v is Array or v is Dictionary:
+		return v.duplicate(true)
+	return v.duplicate() if typeof(v) >= TYPE_PACKED_BYTE_ARRAY else v
 
 static func _encode(d: Dictionary) -> PackedByteArray:
 	var w := NetPacketWriter.new()
