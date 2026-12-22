@@ -7,8 +7,8 @@ extends NetEntity
 ##   RELEASED    the releaser keeps authority and streams its own simulation until the prop comes to
 ##               rest (or a safety timeout), then hands it back. The thrower's view is the truth, so the
 ##               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
-##   CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand
-##               (R.E.P.O.'s loop); holders stream hand targets; any number of players can carry it.
+##   CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand;
+##               holders stream hand targets; any number of players can carry it.
 ## On a client, whenever another peer has authority (everything but its own hold or throw) the prop
 ## is a proxy placed every rendered frame, with physics interpolation off (see
 ## NetEntity.is_drawn_as_proxy); that includes riding a remote holder's hand. The host's path, its

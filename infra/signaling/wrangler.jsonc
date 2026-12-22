@@ -42,14 +42,14 @@
     "QUICK_LIMIT_PER_MIN": "60",
     "PUBLIC_CREATE_LIMIT_PER_MIN": "6",
     "TURN_TTL_S": "14400",
-    "HOST_GRACE_S": "30",
-    "TURN_APPS": "roomcode-sample:200"
+    "HOST_GRACE_S": "30"
   },
   "observability": { "enabled": true },
   // Public hostname on the roomcode.dev zone (Workers custom domain; DNS and TLS are automatic).
   "routes": [{ "pattern": "signal.roomcode.dev", "custom_domain": true }],
   "workers_dev": true,
-  // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only.
+  // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN. Without them, STUN only. And TURN_APPS,
+  // a secret here so that customers' app keys stay out of the repo: without it every room gets TURN.
 
   "env": {
     // Staging: npx wrangler deploy --env staging, on workers.dev only. Wrangler inherits `routes` into an

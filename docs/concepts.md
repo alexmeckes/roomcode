@@ -108,8 +108,8 @@ wrong width, so it pushes an error and leaves with `world_bound_mismatch`.
   request with `GRAB_ACK` to everyone, including the requester, or sends a correlated
   `GRAB_DENIED` with the current authoritative state if someone else holds it. Nothing is streamed for a held prop; it rides the holder's hand on every peer.
 - **CO_HELD** heavy props (`NetProp.heavy`): the host keeps simulating and applies one spring-damper
-  per holder toward that holder's hand, so two or more players carry the box between them
-  (R.E.P.O.'s loop). Holders stream their hand position in their snapshot; letting go sends a small
+  per holder toward that holder's hand, so two or more players carry the box between them.
+  Holders stream their hand position in their snapshot; letting go sends a small
   velocity hint. Heavy props never ride a hand, so grabbing them is a request, not an optimistic reparent.
 - **RELEASED** the releaser authors the release frame (pose and velocities) and keeps simulating
   locally, streaming its state to the host, which relays it. When the releaser's body comes to

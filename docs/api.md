@@ -627,8 +627,8 @@ A grabbable, throwable RigidBody3D. Authority model (research report section 8, 
   RELEASED    the releaser keeps authority and streams its own simulation until the prop comes to
               rest (or a safety timeout), then hands it back. The thrower's view is the truth, so the
               thrower never sees a correction; everyone else sees the releaser's sim relayed by the host.
-  CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand
-              (R.E.P.O.'s loop); holders stream hand targets; any number of players can carry it.
+  CO_HELD     heavy props: host-simulated with a spring-damper per holder toward that holder's hand;
+              holders stream hand targets; any number of players can carry it.
 On a client, whenever another peer has authority (everything but its own hold or throw) the prop
 is a proxy placed every rendered frame, with physics interpolation off (see
 NetEntity.is_drawn_as_proxy); that includes riding a remote holder's hand. The host's path, its
@@ -1194,7 +1194,7 @@ Channels 1..3 on top of Godot's channel 0: snapshots unreliable, events reliable
 - `describe() -> String` — "webrtc room CODE".
 - `supports_invites() -> bool` — No.
 - `kick(id: int, ban: bool = false) -> void` — Host: evict the peer from the signaling room too. `ban` also keeps its address out of this room until it closes (listed rooms only; a private room ignores it).
-- `set_listing(open: bool, stage: String) -> void` — Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: Bonkaboo sends warmup, countdown, round, break and end). Sent on a change; poll() repeats it every LISTING_BEAT_S as the table's liveness beat. Call it after hosting with `public`; before the Worker answers the value is kept and sent with the first frame.
+- `set_listing(open: bool, stage: String) -> void` — Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: a game might send warmup, countdown, round, break and end). Sent on a change; poll() repeats it every LISTING_BEAT_S as the table's liveness beat. Call it after hosting with `public`; before the Worker answers the value is kept and sent with the first frame.
 - `check_host(code: String) -> void` — Ask the Worker whether the host of room `code` is still playing, on a fresh socket (the session's own signaling socket may be gone). Emits host_checked("ok") when the host's game loop is running, "away" when its beat is stale or its listing closed, "left" when it is gone, and "" when nothing answers within PROBE_TIMEOUT_S.
 - `peek_quick(pools: Array, own_code: String) -> void` — Ask the Worker, on a fresh socket, whether a table in `pools` other than `own_code`'s (empty for an unlisted table) could take this host's players. Takes no seat. Emits quick_peeked(true) for a qualifying table, false for none or no answer within PROBE_TIMEOUT_S.
 - `path_info() -> String` — What ICE had to work with. webrtc-native does not expose the selected pair, so with policy "all" this reports the candidate types exchanged; "relay" means every packet is relayed.

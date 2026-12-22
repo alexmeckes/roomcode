@@ -93,8 +93,8 @@ func kick(id: int, ban: bool = false) -> void:
 		_kicked[id] = ban
 		signaling.send({"t": "kick", "peer": id, "ban": ban})
 
-## Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: Bonkaboo
-## sends warmup, countdown, round, break and end). Sent on a change; poll() repeats it every
+## Host of a listed room: may strangers come in now, and the table's stage (^[a-z_]{1,12}$: a game
+## might send warmup, countdown, round, break and end). Sent on a change; poll() repeats it every
 ## LISTING_BEAT_S as the table's liveness beat. Call it after hosting with `public`; before the Worker
 ## answers the value is kept and sent with the first frame.
 func set_listing(open: bool, stage: String) -> void:

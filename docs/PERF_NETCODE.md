@@ -1,9 +1,8 @@
 # Netcode performance: tick after physics, adaptive render clock, NetInput, NetBody
 
-This is the `netcode-perf` branch in one page: what changed, what it measured, how a game adopts
-each feature (or opts out of the adaptive render clock, now the default), and how Bonkaboo can move
-its own netcode into the addon. `PERF.md` (the "Latency" section) has the full tables and the
-method. `docs/concepts.md` ("Clock", "Host-simulated bodies and input") has the design, and
+What the netcode performance work changed, what it measured, and how a game adopts each feature (or opts
+out of the adaptive render clock, now the default). `PERF.md` (the "Latency" section) has the full tables
+and the method. `docs/concepts.md` ("Clock", "Host-simulated bodies and input") has the design, and
 `docs/api.md` every member.
 
 ## What changed
@@ -254,32 +253,3 @@ func apply_status(s: Variant) -> void: slot = int(s)                # clients, a
 Use NetBody with `tick_mode` "after_physics" and the default adaptive interpolation (see
 `sample/bodies/`). Keep
 NetProp for props that players grab and throw.
-
-## Bonkaboo migration
-
-Bonkaboo carries a copy of the addon in `addons/roomcode`. Replace that copy with this branch. It is
-protocol 7, so every build in a room has to update together. Bonkaboo's own packet (`PKT_INPUT`
-= 100) and entity kind (`Kind.PROP`) do not collide with the new ids.
-
-| Bonkaboo file | Replaced by | Notes |
-|---|---|---|
-| `game/net/tick_lock.gd` (TickLock) | `roomcode/tick_mode = "after_physics"` | Delete the node. `NetTime.in_physics_mode()` still exists and now means after_physics. |
-| `game/net/render_clock.gd` (RenderClock) | The default `roomcode/interpolation = "adaptive"`, `Roomcode.render_tick()`, `NetEntity.sample_drawn()` | The same algorithm and constants. Set `roomcode/interpolation_delay_ticks = 2` to keep RenderClock's starting delay of 2. The HUD shows delay and underruns from `Roomcode.render_clock(1)`. |
-| `game/net/host_body.gd` (HostBody) | `NetBody` | Its physics-frame ring and `frame_for_tick` are no longer needed, because `rigid_state` reads the latest step. `write_status` / `read_status` / `apply_status` keep their names. Renamed members: `render_tick` is now `drawn_tick`, `render_mode` is `drawn_mode`, `render_velocity` is `drawn_velocity`, and `sent_pos` / `sent_lin` are `sent_state[0]` / `sent_state[2]`. `has_pose()` becomes `drawn_tick >= 0`. Set `plane = NetPlane.XY` to cut ball states to 12 bytes; the balls must turn only about Z from their scene rotation. `rest_when_still` has no equivalent, because NetBody always goes quiet after `REST_TICKS`. Late joiners get `BODY_SYNC`. |
-| `game/net/input_link.gd` (InputLink) | `NetInput` | Set `actions` in `Proto.IN_*` bit order, `bit_count = 8`, and keep `history = 4`. Renamed signals: `local_bits_changed` is `local_changed` and `bits_changed` is `input_changed`. Renamed method: `sample_local()` is `sample_bits()`. `bits`, `held`, `consume_press`, `set_bits`, `override_bits`, `enabled` and `extra_delay_ms` keep their names. `harness/ab_delay.gd` can drive `NetInput.extra_delay_ms` directly. `Proto.PKT_INPUT` can be retired. |
-
-Not replaced: `host_events.gd`, `host_away.gd`, the transports, `web_page.gd` and telemetry. Those
-are game-level code.
-
-## Review pass (this commit)
-
-- **NetInput:** the host drops `INPUT` from ids the session does not list. It also forgets packet
-  senders that leave before `peer_left` can fire, such as a peer that sent input while still joining
-  and then dropped, so no ghost peer stays in `known_peers()`. Bots never send packets and are never
-  pruned.
-- **NetBody:** when a session ends, it clears its buffer, status ring and host rest tracking. A body
-  that outlives a session would otherwise keep the old host's ticks and drop the new host's lower
-  ones. A body whose scene is being despawned sends no `BODY_SYNC` to a joiner in the same frame.
-- **Defaults:** checked against `main`. The default-path changes are the ones listed under "Changes
-  to the default path" at the top (the adaptive render clock became the default after this pass).
-  `PROTOCOL_VERSION` 6 to 7 is correct for the wire additions.

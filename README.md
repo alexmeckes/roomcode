@@ -4,17 +4,14 @@ Steam-first and WebRTC co-op networking for Godot 4.7+, built for "friendslop" g
 a host-authoritative world, grabbable and throwable physics props that feel right, proximity voice.
 Pure GDScript. No binaries of its own.
 
-**Status (2026-09-14, day 2):** three transports behind one adapter (ENet with a lag simulator,
-WebRTC with a deployed Cloudflare signaling Worker, room codes and TURN, Steam lobbies with invites
-via GodotSteam), the tick and snapshot layers with a per-peer priority accumulator,
-client-authoritative players that push props, the full prop state machine including two-player
-co-carry of heavy props, replicated game state (`NetState`) and named events next to Godot's `@rpc`,
-animation sync, a kill plane, death and spectating, a lobby panel with ready flags and kick, reconnect
-with per-identity persistence, runtime level changes with a ready barrier, proximity voice with a
-radio channel (TwoVoIP), and a playable sample. Every piece except Steam is verified by headless
-multi-process scenarios that also run in CI, and the WebRTC path has been exercised across real
-networks. The Steam transport is written but untested end to end: it needs two Steam accounts on two
-machines, and the Steam client on the build machine kept exiting during development.
+**Status:** in use in a released game. Three transports sit behind one adapter: WebRTC with room codes
+(through a hosted or self-hosted Cloudflare Worker), Steam lobbies with invites (through GodotSteam) and
+ENet with a lag simulator. On top come client-authoritative players that push props, grab, throw and
+two-player co-carry, host-simulated bodies, replicated game state (`NetState`) and named events next to
+Godot's `@rpc`, animation sync, a kill plane, death and spectating, a lobby panel with ready flags and
+kick, reconnect with per-identity persistence, level changes with a ready barrier, and proximity voice with
+a radio channel (TwoVoIP). Headless multi-process scenarios cover all of it except Steam: that transport
+has not been tested between two Steam accounts yet.
 
 ## License and pricing
 
@@ -174,4 +171,4 @@ sized the design is `test/bench/netcode_hotpath_bench.gd`.
 - `sample/` warehouse level, first-person player, HUD, `minimal/` (the 60-line integration), `bodies/` (NetInput + NetBody), `harness/` (CLI and URL options, bots, timed actions for the tests)
 - `test/` unit, integration, bench
 
-See `docs/concepts.md` for how it works and `godot-multiplayer-research.md` for why.
+See `docs/concepts.md` for how it works.
