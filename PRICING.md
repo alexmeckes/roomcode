@@ -79,9 +79,15 @@ We do not beat Epic or Steam on price; nobody does. Roomcode gives one Godot bui
 Steam (free, through their relay), itch, and the browser, and a hosted room-code path with no SDK
 or account plumbing in your game.
 
+## Getting a key
+
+Room codes work without one. Relay needs an app key, so that nobody else can spend your allowance; write to
+alex@hugebrain.ai and put the key in `roomcode/app_key`. Keys are free.
+
 ## Not decided yet
 
 Billing itself (Stripe, invoices, dashboards) is not built. Today the Worker meters session-hours
 per app key (`GET /usage?app=<key>` on your deployment) and enforces no allowance. Relay is what
 costs us money, so only registered app keys get it (`TURN_APPS`, with a daily cap on credentials);
-every other room connects directly. When Cloud goes live, existing app keys keep their history and the free tier applies from that day, not before.
+every other room connects directly. When Cloud goes live, existing app keys keep their history and the
+free tier applies from that day, not before.
