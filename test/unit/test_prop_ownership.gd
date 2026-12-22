@@ -379,6 +379,29 @@ func test_grab_requires_readiness_and_premature_host_request_is_denied() -> void
 	_dispose([host, client])
 	done()
 
+## A grab in flight while the host changes level reaches the new level's prop, which has the same id.
+func test_grab_from_before_a_level_change_does_not_block_the_next_one() -> void:
+	var host := _build(1)
+	var client := _build(2)
+	assert_true(client.prop.request_grab(client.hand))
+	var stale := _take(client, 1, NetSchema.Packet.GRAB)
+	for peer: TestPeer in [host, client]:
+		peer.session.level_generation = 1
+		peer.prop._on_session_started(peer.session.is_host)   # what a new prop does in _ready
+	host.session.peers[2]["state"] = NetSessionBase.PeerState.LOADING
+	host.session._on_peer_packet(2, stale)
+	host.session.peers[2]["state"] = NetSessionBase.PeerState.IN_GAME
+	assert_true(client.prop.request_grab(client.hand), "the client grabs again in the new level")
+	_deliver(host, client, NetSchema.Packet.GRAB_DENIED)
+	assert_true(client.prop._pending_grab != 0, "the answer to the old grab does not end the new one")
+	_deliver(client, host, NetSchema.Packet.GRAB)
+	assert_eq(host.prop.state, NetSchema.PropState.HELD, "the host grants it")
+	assert_eq(host.prop.holder, 2)
+	_deliver(host, client, NetSchema.Packet.GRAB_ACK)
+	assert_true(client.prop._pending_grab == 0 and client.prop._local_grant >= 0, "and the client knows")
+	_dispose([host, client])
+	done()
+
 func test_repeated_sync_preserves_locally_authored_grant_phase() -> void:
 	var host := _build(1)
 	var client := _build(2)

@@ -645,7 +645,9 @@ func _clear_local_intent() -> void:
 
 func _reset_ownership() -> void:
 	_clear_local_intent()
-	ownership_seq = 0
+	# Each level counts from its own range: a grab still in flight when the host changes level reaches
+	# the new level's prop with this id, and must not pass for (or outrank) one made there.
+	ownership_seq = (session.level_generation & 0xFFFF) << 16
 	authority_seq = 0
 	_epoch_known = false
 	_owner_request = 0

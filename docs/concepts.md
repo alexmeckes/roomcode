@@ -143,7 +143,8 @@ by the delayed acknowledgment of that same request.
 Epochs wrap modulo 2^32; request ids do too, skipping zero (the no-request sentinel). Newness uses modular
 half-range comparison, and authority writes use exact token equality. The protocol assumes no unresolved
 request or stale packet survives 2^31 grants/requests. Session termination resets local intent and grant
-tracking; level-generation fencing is a separate boundary.
+tracking. Request ids count up from `level_generation << 16`, so a request still in flight when the host
+changes level never passes for one made in the new level, whose props reuse the same entity ids.
 
 Holder or releaser disconnect: the host takes the prop back from the last known state and
 broadcasts a `RELEASE`. ENet peers on the host are given a 2–4 s timeout so a crash is noticed fast.
